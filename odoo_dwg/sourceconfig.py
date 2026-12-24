@@ -12,7 +12,8 @@ the operator never asked for:
   active types (``stock/18.0.1.1/end-migration.py`` searches without ``active_test=False``).
 - **The invoice-matching rule.** OpenUpgrade 13.0 deletes Odoo's default reconciliation rule
   (``account.reconciliation_model_default_rule``), because a new company gets its rules from the chart
-  template, which a migrated company never reloads.
+  template, which a migrated company never reloads. Kept from sources up to 14.0, whose columns it is
+  read with; nothing deletes it from 13.0 on. 19.0 has no such rules, and OpenUpgrade archives them.
 - **Journal mail aliases.** OpenUpgrade 13.0 recreates each journal's alias, passing its old name in a
   ``vals`` argument 13.0 ignores (``account/13.0.1.1/end-migration.py``), so the alias takes the
   journal's name instead.
@@ -60,7 +61,8 @@ BEGIN
   ELSE
     CREATE TABLE {KEPT_ALIASES} (journal_id integer, alias_name varchar);
   END IF;
-  IF to_regclass('account_reconcile_model') IS NOT NULL THEN
+  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema()
+      AND table_name = 'account_reconcile_model' AND column_name = 'match_total_amount') = 1 THEN
     CREATE TABLE {KEPT_RULES} AS SELECT m.*, d.module || '.' || d.name AS odwg_xmlid
       FROM account_reconcile_model m LEFT JOIN ir_model_data d
         ON d.model = 'account.reconcile.model' AND d.res_id = m.id;
@@ -86,7 +88,9 @@ def rows(sql, params=None):
 def kept(table):
     return rows("SELECT to_regclass(%s) IS NOT NULL", [table])[0][0]
 
-if kept({KEPT_TYPES!r}):
+# With Inventory in the source: where the chain installed it, every type is new and none is touched.
+if (kept({KEPT_TYPES!r}) and kept("stock_picking_type")
+        and rows("SELECT EXISTS (SELECT 1 FROM {KEPT_TYPES})")[0][0]):
     # Each existing type's return type, as the source had it, where that type still exists.
     for tid, old, new in rows(
             "UPDATE stock_picking_type t SET return_picking_type_id = k.return_picking_type_id "
@@ -135,6 +139,9 @@ if kept({KEPT_RULES!r}):
             "SELECT id, company_id, name, sequence, auto_reconcile, match_nature, "
             "match_same_currency, match_total_amount, match_total_amount_param, match_partner "
             "FROM {KEPT_RULES} WHERE odwg_xmlid = %s", [{DEFAULT_RULE!r}]):
+        if "rule_type" not in Rule._fields:
+            listed.append(("rule-gone", rid, "%s: this Odoo has no invoice-matching rules" % name))
+            continue
         if Rule.search_count([("company_id", "=", company), ("rule_type", "=", "invoice_matching")]):
             continue
         # The source's own values, with the fields OpenUpgrade 15.0 renames and inverts
@@ -149,7 +156,7 @@ if kept({KEPT_RULES!r}):
         listed.append(("rule-recreated", rule.id, "%s (source rule %s, auto-validate %s)"
                        % (name, rid, auto)))
 
-if kept({KEPT_ALIASES!r}):
+if kept({KEPT_ALIASES!r}) and "account.journal" in env:
     Journal = env["account.journal"].sudo().with_context(active_test=False)
     for journal_id, name in rows("SELECT journal_id, alias_name FROM {KEPT_ALIASES}"):
         journal = Journal.browse(journal_id).exists()

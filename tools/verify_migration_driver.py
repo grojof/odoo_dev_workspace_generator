@@ -93,6 +93,9 @@ def _build(
           f'elif [[ "$*" == *base* && "$*" == *latest_version* ]]; then echo {source}.1.0; '
           # The statement lines stored as reconciled after the 14.0 step: none, unless asked.
           f'elif [[ "$*" == *suspense_account_id* ]]; then echo "${{ODWG_STALE:-0}}"; '
+          # Whether a repair's table is there: every module is installed, unless asked.
+          f'elif [[ "$*" == *to_regclass* ]]; then echo "${{ODWG_TABLES:-t}}"; '
+          f'elif [[ "$*" == *"FROM l10n_es_edi"* ]]; then echo "${{ODWG_CERTIFICATES:-0}}"; '
           # The modules a step left half-upgraded: none, unless asked.
           f'elif [[ "$*" == *"= \'to upgrade\'"* ]]; then cat {root}/pending 2>/dev/null || true; '
           f'else {listing}; fi')
@@ -976,6 +979,41 @@ def main() -> int:
               stale.returncode != 0 and "3 statement line(s) stored as reconciled" in stale.stderr
               and not (Path(env.checkpoints_dir) / "14.0.dump").exists(),
               stale.stderr[-500:])
+
+    # --- a database without Accounting or Inventory: their repairs have nothing to do ------
+    for source, target, skipped in (
+            (LEGACY_SOURCE, LEGACY_TARGET, ("statement-lines-is-reconciled", "group-tax-accounts")),
+            (LEGACY_SOURCE, TARGET, ("payments", "stock-valuation", "facturae-centres"))):
+        for tables in ("t", "f"):
+            with tempfile.TemporaryDirectory(prefix="odwg-tables-") as tmp:
+                root = Path(tmp)
+                script, env = _build(root, source=source, target=target)
+                ran = subprocess.run(
+                    ["bash", str(script), "source.dump"], cwd=root, capture_output=True, text=True,
+                    env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root),
+                         "STATE": str(root / "steps-run"), "ODWG_TABLES": tables,
+                         "ODWG_CERTIFICATES": "2"})
+                steps = Path(env.steps_file).read_text()
+                check(f"{source} to {target}, {'with' if tables == 't' else 'without'} the tables: "
+                      f"{', '.join(skipped)} {'run' if tables == 't' else 'are left out'}",
+                      ran.returncode == 0
+                      and all((f"\t{name}" in steps) == (tables == "t") for name in skipped),
+                      ran.stderr[-500:])
+                if target == TARGET:
+                    check("the certificates OpenUpgrade does not carry are told"
+                          if tables == "t" else "and nothing is said of certificates",
+                          ("2 certificate(s) in l10n_es_edi_certificate" in ran.stderr)
+                          == (tables == "t"), ran.stderr[-500:])
+    with tempfile.TemporaryDirectory(prefix="odwg-facturae-") as tmp:
+        root = Path(tmp)
+        script, env = _build(root)
+        upstream = Path(env.upgrade_scripts_dir(TARGET)) / "l10n_es_edi_facturae/18.0.1.0/pre-migration.py"
+        upstream.parent.mkdir(parents=True, exist_ok=True)
+        upstream.write_text("", encoding="utf-8")
+        ran = _run(root, script)
+        check("a checkout with its own Facturae script renames the centres itself",
+              ran.returncode == 0 and "facturae-centres" not in Path(env.steps_file).read_text(),
+              ran.stderr[-500:])
 
     # --- the modules retired before the chain, right after the source restore ----
     with tempfile.TemporaryDirectory(prefix="odwg-retire-") as tmp:

@@ -8,8 +8,8 @@ modules have inconsistent states"; left as they are, every later module operatio
 Apps screen shows installs that can never happen.
 
 After the target step, the target's own Odoo cancels the pending install of each such module whose code
-it cannot find (``get_module_path``), with ``button_install_cancel``, as the Apps screen does. A pending
-install whose code exists is left for the operator, and listed.
+it cannot find (``get_module_path``), with the values of 18.0's ``button_install_cancel``, which 19.0 no
+longer has. A pending install whose code exists is left for the operator, and listed.
 
 Pure: this module holds the shell script; the migration driver runs it.
 """
@@ -32,7 +32,7 @@ from odoo.modules.module import get_module_path
 Module = env["ir.module.module"].sudo()
 pending = Module.search([("state", "=", "to install")])
 codeless = pending.filtered(lambda m: not get_module_path(m.name, display_warning=False))
-codeless.button_install_cancel()
+codeless.write({"state": "uninstalled", "demo": False})
 env.cr.commit()
 with open(os.environ["ODWG_MODULE_STATES_LIST"], "a", encoding="utf-8") as out:
     for module in codeless:

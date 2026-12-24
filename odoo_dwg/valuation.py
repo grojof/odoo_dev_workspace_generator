@@ -27,6 +27,10 @@ leaves none owing: five units short at 10, then ten received at 12, would cost 1
 outgoing layers owe them again. Where those layers have another cost the correction would be wrong:
 they owe nothing, and the product is listed for an inventory adjustment.
 
+It runs right after the 18.0 step, whatever the target. 19.0 has no layers: OpenUpgrade 19.0 turns one
+without a stock move, as this is, into the product's cost at its date (``stock_account/19.0.1.1/
+pre-migration.py``, ``product_value``).
+
 Pure: this module holds the shell script; the migration driver runs it.
 """
 
@@ -34,17 +38,19 @@ from __future__ import annotations
 
 #: Sources up to this version have no valuation layers; OpenUpgrade 13.0 builds them.
 LAST_WITHOUT_LAYERS = 12
-#: The Odoo whose valuation rules the script reads (``is_storable``, ``lot_valuated``).
-FIRST_TARGET = 18
+#: The Odoo whose valuation rules the script reads (``is_storable``, ``lot_valuated``), and the last
+#: with layers: the step after which it runs.
+STEP = 18
 
 DESCRIPTION = "Migration: align to on-hand quantity and cost"
 
 
 def applies(source_major: int, target_major: int) -> bool:
-    return source_major <= LAST_WITHOUT_LAYERS and target_major >= FIRST_TARGET
+    """Whether the chain builds the layers and crosses 18.0."""
+    return source_major <= LAST_WITHOUT_LAYERS and target_major >= STEP
 
 
-#: Run by the target's ``odoo-bin shell``. Appends ``kind<TAB>product<TAB>detail`` to
+#: Run by 18.0's ``odoo-bin shell``. Appends ``kind<TAB>product<TAB>detail`` to
 #: ``$ODWG_VALUATION_LIST``. Gives up, keeping nothing, if a journal entry appears, a cost changes,
 #: or a product it adjusted does not end at on-hand quantity times cost.
 ALIGN = f"""\

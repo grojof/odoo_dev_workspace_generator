@@ -18,6 +18,22 @@ def test_the_source_keeps_return_types_aliases_and_rules_with_their_xmlid():
     assert "d.module || '.' || d.name AS odwg_xmlid" in sql
 
 
+def test_the_rules_are_kept_only_with_the_columns_they_are_read_with():
+    # 15.0 renames match_total_amount, and nothing deletes the default rule from 13.0 on.
+    sql = sourceconfig.keep_sql()
+    assert "column_name = 'match_total_amount'" in sql
+    assert sql.index("match_total_amount") < sql.index(f"CREATE TABLE {sourceconfig.KEPT_RULES}")
+
+
+def test_a_database_without_accounting_or_inventory_has_nothing_put_back():
+    script = sourceconfig.RESTORE
+    assert 'kept("stock_picking_type")' in script and '"account.journal" in env' in script
+    # Inventory the chain installed: every operation type is new, and none is archived.
+    assert f"SELECT EXISTS (SELECT 1 FROM {sourceconfig.KEPT_TYPES})" in script
+    # 19.0 has no invoice-matching rules to recreate.
+    assert '"rule_type" not in Rule._fields' in script
+
+
 def test_the_restore_archives_only_what_the_chain_created_and_nothing_uses():
     script = sourceconfig.RESTORE
     compile(script, "restore", "exec")

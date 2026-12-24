@@ -21,6 +21,7 @@ from xml.sax.saxutils import escape
 from . import (
     declarations,
     egress,
+    facturae,
     grouptaxes,
     menurefs,
     modulestates,
@@ -1120,12 +1121,14 @@ def _render_step_repair(env: MigrationEnv, version: str) -> str:
     return (
         f"  # With {STATEMENT_LINES_FIX}, no statement line waiting in the suspense account is\n"
         "  # stored as reconciled; one that is would be a new defect, so the step stops.\n"
-        f'  stale=$(psql -X -tAc {count} -d "$DB") '
+        "  if has_table account_bank_statement_line; then\n"
+        f'    stale=$(psql -X -tAc {count} -d "$DB") '
         f'|| die "{version}: could not count the statement lines stored as reconciled"\n'
-        f'  [ "$stale" = 0 ] || die "{version}: $stale statement line(s) stored as reconciled '
+        f'    [ "$stale" = 0 ] || die "{version}: $stale statement line(s) stored as reconciled '
         f'while their entry is still in the suspense account ({STATEMENT_LINES_FIX} should '
         f'prevent it)"\n'
-        f'  mark "{version}" check statement-lines-is-reconciled\n'
+        f'    mark "{version}" check statement-lines-is-reconciled\n'
+        "  fi\n"
         "  # The OCA 14.0 SII migration leaves the certificate file behind; it is carried here.\n"
         f"  {shell} <<'ODWG_REPAIR' || die \"{version}: carrying the SII certificate file "
         "failed\"\n"
@@ -1404,12 +1407,14 @@ def _render_group_tax_accounts_repair(env: MigrationEnv, version: str) -> str:
     return (
         "  # OpenUpgrade 13.0 turns a group tax into one tax and takes its repartition lines'\n"
         "  # account from the group, which holds none: they take their children's.\n"
-        f"  psql -X -q -At -F $'\\t' -v ON_ERROR_STOP=1 -d \"$DB\" > {listed} <<'ODWG_GROUPTAX' \\\n"
-        f"    || die \"{version}: setting the accounts of the former group taxes failed\"\n"
+        "  if has_table account_tax_repartition_line; then\n"
+        f"    psql -X -q -At -F $'\\t' -v ON_ERROR_STOP=1 -d \"$DB\" > {listed} <<'ODWG_GROUPTAX' \\\n"
+        f"      || die \"{version}: setting the accounts of the former group taxes failed\"\n"
         f"{grouptaxes.repair_sql()}ODWG_GROUPTAX\n"
-        f'  echo "[repair] former group taxes: $(wc -l < {listed}) repartition line(s) given their'
+        f'    echo "[repair] former group taxes: $(wc -l < {listed}) repartition line(s) given their'
         f' account, listed in {listed}"\n'
-        f'  mark "{version}" repair group-tax-accounts\n'
+        f'    mark "{version}" repair group-tax-accounts\n'
+        "  fi\n"
     )
 
 
@@ -1446,6 +1451,34 @@ def payments_repaired_file(env: MigrationEnv) -> Path:
     return env.logs_dir / f"{env.target}-payments-repaired.tsv"
 
 
+def _render_facturae_rename(env: MigrationEnv, version: str) -> str:
+    """Before the 18.0 step, after its pre hook: Facturae's administrative centres take 18.0's
+    names (``odoo_dwg/facturae.py``), unless the OpenUpgrade checkout does it."""
+    if version != facturae.STEP or not facturae.applies(odoo_major(env.source), odoo_major(env.target)):
+        return ""
+    # Quoted whole: compgen expands the pattern itself, and takes one.
+    scripts = shlex.quote(f"{env.upgrade_scripts_dir(version)}/{facturae.UPSTREAM_SCRIPTS}")
+    return (
+        "  # Odoo 18.0 merged Facturae's administrative centres into its main module; OpenUpgrade\n"
+        "  # moves their XML IDs and not their model, and the step stops loading them.\n"
+        f"  if ! compgen -G {scripts} >/dev/null && has_table {facturae.OLD_TABLE}; then\n"
+        "    psql -X -q -v ON_ERROR_STOP=1 -d \"$DB\" <<'ODWG_FACTURAE' \\\n"
+        f"      || die \"{version}: renaming Facturae's administrative centres failed\"\n"
+        f"{facturae.rename_sql()}ODWG_FACTURAE\n"
+        f'    echo "[repair] Facturae administrative centres renamed for {version}"\n'
+        f'    mark "{version}" repair facturae-centres\n'
+        "  fi\n"
+        f"  for certificates in {' '.join(facturae.CERTIFICATE_TABLES)}; do\n"
+        '    if has_table "$certificates"; then\n'
+        '      found=$(psql -X -tAc "SELECT count(*) FROM $certificates" -d "$DB") \\\n'
+        f'        || die "{version}: could not count the certificates in $certificates"\n'
+        '      [ "$found" = 0 ] || echo "[warn] $found certificate(s) in $certificates: OpenUpgrade does'
+        f' not carry them to {version}. Load them again in Odoo, with their file and password" >&2\n'
+        "    fi\n"
+        "  done\n"
+    )
+
+
 def _render_payments_repair(env: MigrationEnv, version: str) -> str:
     """The target step's repair of the migrated payments (``odoo_dwg/payments.py``): duplicate
     payment-order payments removed and journal-less payments given their order's journal, in SQL;
@@ -1461,27 +1494,30 @@ def _render_payments_repair(env: MigrationEnv, version: str) -> str:
     return (
         "  # Payments: the duplicates OCA's 14.0 payment-order migration inserts, the journals\n"
         "  # OpenUpgrade 18.0 leaves empty, and the states it leaves in process.\n"
-        f"  psql -X -q -At -F $'\\t' -v ON_ERROR_STOP=1 -d \"$DB\" > {listed} <<'ODWG_PAYMENTS' \\\n"
-        f"    || die \"{version}: the repair of payments failed; nothing of it was kept\"\n"
+        "  if has_table account_payment; then\n"
+        f"    psql -X -q -At -F $'\\t' -v ON_ERROR_STOP=1 -d \"$DB\" > {listed} <<'ODWG_PAYMENTS' \\\n"
+        f"      || die \"{version}: the repair of payments failed; nothing of it was kept\"\n"
         f"{payments.repair_sql()}ODWG_PAYMENTS\n"
-        f"  ODWG_PAYMENTS_LIST={listed} {shell} <<'ODWG_PAYSTATE' \\\n"
-        f"    || die \"{version}: recomputing payment states failed; nothing of it was kept\"\n"
+        f"    ODWG_PAYMENTS_LIST={listed} {shell} <<'ODWG_PAYSTATE' \\\n"
+        f"      || die \"{version}: recomputing payment states failed; nothing of it was kept\"\n"
         f"{payments.RECOMPUTE}ODWG_PAYSTATE\n"
-        f'  echo "[repair] payments and invoices repaired: listed in {listed}"\n'
-        f'  mark "{version}" repair payments\n'
+        f'    echo "[repair] payments and invoices repaired: listed in {listed}"\n'
+        f'    mark "{version}" repair payments\n'
+        "  fi\n"
     )
 
 
 def valuation_aligned_file(env: MigrationEnv) -> Path:
     """Where the target step lists the products whose valuation it aligned or left."""
-    return env.logs_dir / f"{env.target}-valuation-aligned.tsv"
+    return env.logs_dir / f"{valuation.STEP}.0-valuation-aligned.tsv"
 
 
 def _render_valuation_alignment(env: MigrationEnv, version: str) -> str:
-    """The target step's alignment of the valuation layers OpenUpgrade 13.0 rebuilt for a source
+    """The 18.0 step's alignment of the valuation layers OpenUpgrade 13.0 rebuilt for a source
     up to 12.0 (``odoo_dwg/valuation.py``): one labelled layer per product, to on-hand quantity
-    times cost, with the target's own Odoo. After the payments repair, before the checkpoint."""
-    if version != env.target or \
+    times cost, with 18.0's own Odoo. After the payments repair, before the checkpoint. At 18.0
+    also in a chain to a later target, which has no layers and takes this one as the cost."""
+    if odoo_major(version) != valuation.STEP or \
             not valuation.applies(odoo_major(env.source), odoo_major(env.target)):
         return ""
     q = shlex.quote
@@ -1492,12 +1528,14 @@ def _render_valuation_alignment(env: MigrationEnv, version: str) -> str:
     return (
         "  # Valuation layers OpenUpgrade 13.0 rebuilt with drift: aligned to on-hand quantity\n"
         "  # times cost, periodic valuation only, with no journal entry.\n"
-        f"  : > {listed}\n"
-        f"  ODWG_VALUATION_LIST={listed} {shell} <<'ODWG_VALUATION' \\\n"
-        f"    || die \"{version}: aligning the stock valuation failed; nothing of it was kept\"\n"
+        "  if has_table stock_valuation_layer; then\n"
+        f"    : > {listed}\n"
+        f"    ODWG_VALUATION_LIST={listed} {shell} <<'ODWG_VALUATION' \\\n"
+        f"      || die \"{version}: aligning the stock valuation failed; nothing of it was kept\"\n"
         f"{valuation.ALIGN}ODWG_VALUATION\n"
-        f'  echo "[repair] stock valuation aligned: listed in {listed}"\n'
-        f'  mark "{version}" repair stock-valuation\n'
+        f'    echo "[repair] stock valuation aligned: listed in {listed}"\n'
+        f'    mark "{version}" repair stock-valuation\n'
+        "  fi\n"
     )
 
 
@@ -2186,6 +2224,13 @@ chmod 700 "$CK" "$LOGS"
 WHY=
 fail() {{ WHY="preflight: $1"; echo "[preflight-fail] $1" >&2; exit 1; }}
 die() {{ WHY="$1"; echo "[fail] $1" >&2; exit 1; }}
+# Whether the database has a table: a repair has nothing to do where its module is not installed.
+has_table() {{
+  local found
+  found=$(psql -X -tAc "SELECT to_regclass('$1') IS NOT NULL" -d "$DB") \\
+    || die "could not look for the table $1"
+  [ "$found" = t ]
+}}
 
 {_render_preflight_host(env)}
 
@@ -2345,7 +2390,7 @@ else
   echo "[step] upgrading to {version} ({layout})"
   mark "{version}" start
 {_render_step_preconditions(env, version)}  step_hook "{version}" pre
-  code=0
+{_render_facturae_rename(env, version)}  code=0
   {_native_step_command(env, version)} || code=$?
   # `|| code=$?`, not `if ! cmd; then code=$?`: inside the negation `$?` is the
   # status of *not having failed*, which is 0, so every failure was recorded as
