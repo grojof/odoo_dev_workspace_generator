@@ -1762,6 +1762,48 @@ def plan_restore_copy(
     ]
 
 
+def plan_delete_database(cfg: WorkspaceConfig, database: str, filestores: list[Path]) -> list[Command]:
+    """Delete a database and its attached files. In use, PostgreSQL refuses, and the files stay."""
+    if not DB_NAME_RE.fullmatch(database):
+        raise ValueError(tf("Invalid database name: {}", database))
+    pg = f"-h {shlex.quote(cfg.db_host)} -p {int(cfg.db_port)} -U {shlex.quote(cfg.db_user)}"
+    # A copy that was left half restored is a template, which PostgreSQL does not delete.
+    ordinary = _psql("postgres", cfg.db_host, cfg.db_port, cfg.db_user, f'ALTER DATABASE "{database}" IS_TEMPLATE false')
+    return [
+        Command(tf("Delete database {}", database), f"{ordinary} && dropdb {pg} {shlex.quote(database)}"),
+        *(Command(tf("Delete its attached files, {}", str(path)), f"rm -rf {shlex.quote(str(path))}")
+          for path in filestores),
+    ]
+
+
+def plan_unlink_oca(cfg: WorkspaceConfig, repo: str) -> list[Command]:
+    """Take an OCA repository out of a workspace. Its clone is shared, and stays."""
+    links = " ".join(shlex.quote(str(cfg.oca_symlink_dir(repo, version))) for version in cfg.versions)
+    return [Command(tf("Remove the links to {}", repo), f"for link in {links}; do [ ! -L \"$link\" ] || rm \"$link\"; done")]
+
+
+def plan_delete_workspace(cfg: WorkspaceConfig, clones: list[Path]) -> list[Command]:
+    """Delete what the tool made in a workspace, and ``clones``. Any other file stays, with its directory.
+
+    ``workspace.json`` goes last: until then the workspace can be managed, and this can be repeated."""
+    q = shlex.quote
+    generated = [path for path, _content, _mode in generated_files(cfg) if path != cfg.profile_file]
+
+    def files(paths: list[Path]) -> str:
+        return "rm -f " + " ".join(f"{q(str(path))} {q(str(path))}.bak*" for path in paths)
+
+    venvs = cfg.venv_dir(cfg.versions[0]).parent
+    return [
+        Command(tf("Delete the virtualenvs"), f"rm -rf {q(str(venvs))}"),
+        Command(tf("Remove the links to the OCA repositories"),
+                f"[ ! -d {q(str(cfg.addons_oca_dir))} ] || find {q(str(cfg.addons_oca_dir))} -type l -delete"),
+        *(Command(tf("Delete the clone {}", str(path)), f"rm -rf {q(str(path))}") for path in clones),
+        Command(tf("Delete the generated files and their backups"),
+                f"{files(generated)} {q(str(cfg.root / 'logs'))}/restore-*.stderr && {files([cfg.profile_file])}"),
+        Command(tf("Delete the directories left empty"), f"find {q(str(cfg.root))} -depth -type d -empty -delete"),
+    ]
+
+
 def restore_copy_stderr(cfg: WorkspaceConfig, database: str) -> Path:
     return cfg.root / "logs" / f"restore-{database}.stderr"
 

@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format is based on
 - **Workspaces on OCB.** A new workspace asks for official Odoo or OCB, and *Change between Odoo and OCB* changes it.
 - **Restore a client's copy, neutralised**, from the menu of a workspace: Odoo's zip, `pg_dump -Fc` or plain SQL, with
   its filestore. Odoo does not see the database until nothing in it can act on the outside.
+- **Remove an OCA repository, delete a database with its files, and delete a workspace**, from the menu. A workspace
+  with work that was not pushed is not deleted.
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed

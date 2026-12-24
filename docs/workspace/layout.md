@@ -70,7 +70,8 @@ never asks for a password: git must already have access (`git ls-remote <address
 answers without asking).
 
 If you clone or move a repository by hand, run **Manage → Refresh generated files** after it. The clones of
-the client's repositories are yours: no action of the tool pulls, changes or deletes them.
+the client's repositories are yours: no action of the tool pulls or changes them. Only **Delete this workspace**
+deletes them, and only if everything in them is pushed.
 
 ## What the add-ons need
 
@@ -118,6 +119,24 @@ It never replaces a database or a filestore that exists. The users and passwords
 A plain dump is a script that `psql` runs, and could carry commands for the shell. They are refused, as Odoo's own
 restore does ([`\restrict`](https://www.postgresql.org/docs/current/app-psql.html)). This needs a `psql` updated
 after August 2025; with an older one it stops and says so.
+
+## Removing what you no longer need
+
+- **Manage → Remove an OCA repository** takes it out of the workspace and says which of the client's modules then
+  lack something. Uninstall its modules first in the databases you open here.
+- **Manage → Delete a database and its files** deletes a copy with its attachments, once you type its name. The list has
+  every database of the PostgreSQL role, those of other workspaces and migrations included. It refuses one in use,
+  and warns if it was never neutralised, because it may not be a copy.
+- **Manage → Delete this workspace** deletes its virtualenvs, its generated files and the clones of the client's
+  repositories. Databases and shared clones stay.
+
+A workspace is not deleted while something is only there. The tool names it:
+
+- changes without a commit, commits that were not pushed, in any branch, or changes kept with `git stash`;
+- files that git ignores, except what Python compiles;
+- modules and files of `addons-custom` in no repository.
+
+Files that the tool did not make, such as your notes, stay where they are.
 
 ## Scheduled jobs from 19.0 on
 

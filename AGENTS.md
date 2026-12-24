@@ -125,6 +125,7 @@ python tools/verify_menu_references.py     # keep and put back rows pointing at 
 python tools/verify_client_repositories.py # a client's repositories in a workspace, with real git
 python tools/verify_addon_libraries.py     # the add-ons' Python libraries, installed in a real venv
 python tools/verify_restore_copy.py        # restore a client's backup in every format, against a throwaway PostgreSQL
+python tools/verify_delete_workspace.py    # delete a workspace and a database, keeping what exists only there
 ```
 
 End-to-end validation (cloning Odoo, building venvs, running `odoo-bin`, migrations) happens on a real
