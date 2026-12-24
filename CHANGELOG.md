@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Fixed
+- **The tax grids refresh sets the grids Odoo would.** On a chain that crosses 17.0 it could change grids that were
+  right, in open periods. No amount was affected, but tax reports read them. **If you migrated with 0.3.1 or older,
+  check these taxes in the tax report:**
+  - groups of taxes (Spain's DUA for imports, India's CGST and SGST): invoice lines lost their base grids;
+  - taxes due on payment: unpaid invoices had grids, and the payments kept the source chart's;
+  - taxes whose repartition lines are in another order than the template's: lines took each other's grids.
+
+  It also archived tags no tax had used yet, counted fewer journal items than it changed, and failed on 19.0.
+- **Closed periods are those of every lock date.** The repairs that rewrite journal items took as open a period
+  closed only for sales, for purchases or for everyone (18.0), or for non-advisers (up to 17.0).
 - **Closing a WSL distribution with the outbound firewall no longer cuts the others off.** WSL distributions share
   one network and are closed without a clean stop, so OpenSnitch's hooks stayed behind with nobody reading them
   and blocked every connection, `127.0.0.1` included. On WSL `FwOptions.QueueBypass` is now `true`; other hosts
