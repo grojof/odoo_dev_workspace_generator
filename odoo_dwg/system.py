@@ -15,6 +15,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -45,7 +46,6 @@ class _Bash:
         if len(command.encode("utf-8")) <= _ARG_LIMIT:
             self.argv = ["bash", "-lc", command]
             return
-        import tempfile
         handle, self.script = tempfile.mkstemp(prefix="odwg-step-", suffix=".sh")
         with os.fdopen(handle, "w", encoding="utf-8") as script:
             script.write(command)
@@ -615,12 +615,16 @@ def psql_scalar(
 
 # --- taking in a client copy (reads only) -----------------------------------------------
 
-def git_output(repo: Path | str, *args: str) -> str | None:
+def git_output(repo: Path | str, *args: str, env: dict[str, str] | None = None) -> str | None:
     """A git command's standard output in ``repo``, or None when it fails. Reads only:
-    the callers ask for logs, trees and remotes, never for anything that writes."""
+    the callers ask for logs, trees and remotes, never for anything that writes.
+
+    ``repo`` is a clone of the tool's own. Git obeys a repository's configuration, which can
+    name programs to run: a repository someone delivered is read through ``_client_git_env``."""
     try:
         result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+                                encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                                env={**os.environ, **env} if env else None)
     except OSError:
         return None
     return result.stdout if result.returncode == 0 else None
@@ -676,31 +680,85 @@ def tree_blobs(root: Path | str, subdirs: tuple[str, ...] = ("addons", "odoo/add
     return blobs
 
 
+#: What a delivered repository's configuration may say to the git that reads it: how its objects and
+#: references are stored, how its files compare with them, and what its branches follow. No other key:
+#: many name a program (``core.fsmonitor``, ``filter.<x>.clean``, ``gpg.program``, ``core.sshCommand``).
+_CLIENT_GIT_KEYS = re.compile(
+    r"core\.(repositoryformatversion|autocrlf|eol|filemode|symlinks|ignorecase)"
+    r"|extensions\.(objectformat|refstorage)|branch\..+\.(remote|merge)|remote\..+\.fetch", re.S)
+
+
+def _client_git_dirs(path: Path) -> tuple[Path, Path] | None:
+    """A delivered repository's git directory and the one its branches share: the same, but for a
+    linked worktree. None when it is not a repository."""
+    git_dir = path / ".git"
+    if not git_dir.is_dir():
+        text = read_text(str(git_dir)) or ""
+        if not text.startswith("gitdir:"):
+            return None
+        git_dir = path / text.removeprefix("gitdir:").strip()
+    shared = read_text(str(git_dir / "commondir"))
+    return git_dir, git_dir / shared.strip() if shared else git_dir
+
+
+@contextlib.contextmanager
+def _client_git_env(path: Path, git_dir: Path, common: Path):
+    """The environment in which git reads a delivered repository and runs nothing it names.
+
+    A git directory of the tool's own, removed afterwards: the client's objects and references by
+    link, its ``HEAD`` and index as copies, no hook, and of its configuration only
+    ``_CLIENT_GIT_KEYS``. Listing a configuration file (``--file``) runs nothing."""
+    with tempfile.TemporaryDirectory(prefix="odwg-git-") as tmp:
+        own = Path(tmp)
+        for name in ("objects", "refs", "reftable"):
+            if (common / name).is_dir():
+                (own / name).symlink_to((common / name).resolve())
+        (own / "info").mkdir()
+        for source in (git_dir / "HEAD", git_dir / "index", *git_dir.glob("sharedindex.*"),
+                       common / "packed-refs", common / "shallow", common / "info" / "exclude"):
+            if source.is_file():
+                shutil.copyfile(source, own / ("info" if source.name == "exclude" else "") / source.name)
+        listed = git_output(own, "config", "--file", str((common / "config").resolve()),
+                            "--no-includes", "--null", "--list") or ""
+        for entry in listed.split("\0"):
+            key, _, value = entry.partition("\n")
+            if _CLIENT_GIT_KEYS.fullmatch(key):
+                git_output(own, "config", "--file", str(own / "config"), "--add", key, value)
+        yield {"GIT_DIR": str(own), "GIT_WORK_TREE": str(path.resolve())}
+
+
 def repo_state(path: Path | str) -> dict[str, str]:
     """A client repository as delivered: remote, branch, commit, commits ahead of and
     behind its upstream, and files changed but not committed. Empty when not git.
 
     Local only: the client's remotes may be private, and nothing here contacts
     them — "ahead" and "behind" are against the upstream as the client last
-    fetched it. The remote URL is recorded without any credentials in it."""
+    fetched it. The remote URL is recorded without any credentials in it, and no
+    program the repository's configuration names is run."""
     from .intake import redact_url
 
-    if not (Path(path) / ".git").exists():
+    dirs = _client_git_dirs(Path(path))
+    if dirs is None:
         return {}
-    def one(*args: str) -> str:
-        return (git_output(path, *args) or "").strip()
-    upstream = one("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-    counts = one("rev-list", "--left-right", "--count", f"{upstream}...HEAD") if upstream else ""
-    behind, ahead = (counts.split() + ["", ""])[:2] if counts else ("", "")
-    dirty = git_output(path, "--no-optional-locks", "status", "--porcelain") or ""
-    return {
-        "remote": redact_url(one("config", "--get", "remote.origin.url")),
-        "branch": one("rev-parse", "--abbrev-ref", "HEAD"),
-        "head": one("rev-parse", "HEAD"),
-        "last_commit": one("log", "-1", "--format=%cs"),
-        "upstream": upstream, "ahead": ahead, "behind": behind,
-        "dirty": ";".join(line[3:] for line in dirty.splitlines() if line.strip()),
-    }
+    config = str((dirs[1] / "config").resolve())
+    with _client_git_env(Path(path), *dirs) as env:
+        def one(*args: str) -> str:
+            return (git_output(path, *args, env=env) or "").strip()
+        upstream = one("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+        counts = one("rev-list", "--left-right", "--count", f"{upstream}...HEAD") if upstream else ""
+        behind, ahead = (counts.split() + ["", ""])[:2] if counts else ("", "")
+        # A submodule counts when it is at another commit. For its own files git would start a second
+        # one inside it, under the submodule's configuration.
+        dirty = git_output(path, "status", "--porcelain", "--ignore-submodules=dirty", env=env) or ""
+        return {
+            "remote": redact_url(one("config", "--file", config, "--no-includes",
+                                     "--get", "remote.origin.url")),
+            "branch": one("rev-parse", "--abbrev-ref", "HEAD"),
+            "head": one("rev-parse", "HEAD"),
+            "last_commit": one("log", "-1", "--format=%cs"),
+            "upstream": upstream, "ahead": ahead, "behind": behind,
+            "dirty": ";".join(line[3:] for line in dirty.splitlines() if line.strip()),
+        }
 
 
 def archive_top(archive: Path | str) -> str | None:

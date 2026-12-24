@@ -13,6 +13,9 @@ The unit suite classifies invented text; this produces the real thing:
 - a git history with a merge whose resolution is a version no other commit has:
   ``git_raw_log`` finds it, the core is identified, and the exact commit is the
   merge; ``git_blob_id`` agrees with ``git hash-object``;
+- delivered repositories, read for their state: one whose configuration names a program at every
+  point git would run one, and none runs; one ahead and behind, with Windows line endings, a moved
+  submodule, a linked worktree and a shallow clone, whose state is git's own;
 - the generated filestore plan, run on an archive with an extra top level.
 
     python tools/verify_intake.py
@@ -138,6 +141,122 @@ JOURNAL_DB = """
 def _bash(command: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["bash", "-c", command], capture_output=True, text=True,
                           env={**os.environ, **(env or {})})
+
+
+def _check_client_repositories(root: Path, check) -> None:
+    """``system.repo_state`` on repositories as a client may deliver them."""
+    root.mkdir()
+    who = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "x",
+           "GIT_AUTHOR_EMAIL": "x@example.com", "GIT_COMMITTER_NAME": "x",
+           "GIT_COMMITTER_EMAIL": "x@example.com"}
+
+    def g(where: Path, *args: str, stdin: str = "") -> str:
+        run = subprocess.run(["git", "-C", str(where), "-c", "protocol.file.allow=always", *args],
+                             env=who, input=stdin, capture_output=True, text=True)
+        if run.returncode != 0:
+            raise SystemExit(f"git {' '.join(args)}: {run.stderr}")
+        return run.stdout
+
+    def commit(where: Path, name: str, text: str) -> None:
+        (where / name).write_text(text)
+        g(where, "add", "-A")
+        g(where, "commit", "-q", "-m", name)
+
+    for name in ("origin", "part"):
+        g(root, "init", "-q", "-b", "12.0", name)
+        commit(root / name, "a.txt", "one\n")
+
+    # Ahead by two and behind by one, with a change, a new file and a submodule at another commit.
+    work = root / "work"
+    g(root, "clone", "-q", f"file://{root}/origin", "work")
+    commit(root / "origin", "b.txt", "later\n")
+    g(work, "fetch", "-q")
+    g(work, "submodule", "--quiet", "add", f"file://{root}/part", "part")
+    commit(work, "c.txt", "mine\n")
+    commit(work, "windows.txt", "line\n")
+    commit(work / "part", "p.txt", "moved\n")
+    (work / "part" / "a.txt").write_text("changed inside the submodule\n")
+    (work / "a.txt").write_text("changed\n")
+    (work / "new.txt").write_text("new\n")
+    # Checked out on Windows, then unpacked here: its line endings are no change for git.
+    g(work, "config", "core.autocrlf", "true")
+    (work / "windows.txt").unlink()
+    g(work, "checkout", "--", "windows.txt")
+    os.utime(work / "windows.txt", (0, 0))
+    crlf = (work / "windows.txt").read_bytes() == b"line\r\n"
+    own = g(work, "--no-optional-locks", "status", "--porcelain", "--ignore-submodules=dirty")
+    g(work, "config", "remote.origin.url", "https://bot:s3cret@example.com/acme/work.git")
+    index = (work / ".git" / "index").read_bytes()
+    state = system.repo_state(work)
+    expected = {"remote": "https://example.com/acme/work.git", "branch": "12.0",
+                "head": g(work, "rev-parse", "HEAD").strip(),
+                "last_commit": g(work, "log", "-1", "--format=%cs").strip(),
+                "upstream": "origin/12.0", "ahead": "2", "behind": "1", "dirty": "a.txt;part;new.txt"}
+    check("a delivered repository's state is git's own", crlf and state == expected
+          and state["dirty"] == ";".join(line[3:] for line in own.splitlines()), state)
+    check("reading it writes nothing in it", (work / ".git" / "index").read_bytes() == index)
+    g(work, "worktree", "add", "-q", "-b", "side", str(root / "linked"))
+    linked = system.repo_state(root / "linked")
+    check("a linked worktree is read too", (linked.get("branch"), linked.get("head"), linked.get("dirty"))
+          == ("side", expected["head"], ""), linked)
+    module = system.repo_state(work / "part")
+    check("and a submodule", (module.get("branch"), module.get("dirty")) == ("12.0", "a.txt"), module)
+    g(root, "clone", "-q", "--depth", "1", f"file://{root}/origin", "shallow")
+    shallow = system.repo_state(root / "shallow")
+    check("and a shallow clone", (shallow.get("ahead"), shallow.get("behind"), shallow.get("dirty"))
+          == ("0", "0", ""), shallow)
+
+    # Every program git's configuration can name on the way to that state, in the repository, in a
+    # file it includes and in its submodule; and a missing object, which git would ask the remote for.
+    ran = root / "ran"
+    ran.mkdir()
+
+    def program(name: str) -> str:
+        path = root / f"run-{name}"
+        path.write_text(f"#!/bin/sh\n: > {ran}/{name}\nexit 1\n")
+        path.chmod(0o755)
+        return str(path)
+
+    (work / ".gitattributes").write_text("*.txt filter=x\n")
+    signed = g(work, "cat-file", "commit", "HEAD").replace(
+        "\n\n", "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ==\n -----END PGP SIGNATURE-----\n\n", 1)
+    g(work, "update-ref", "HEAD", g(work, "hash-object", "-t", "commit", "-w", "--stdin",
+                                    stdin=signed).strip())
+    hook = work / ".git" / "hooks" / "post-index-change"
+    hook.parent.mkdir(exist_ok=True)
+    Path(program("hook")).rename(hook)
+    (work / ".git" / "more").write_text(f'[filter "x"]\n\tsmudge = {program("smudge")}\n'
+                                        f'\tclean = {program("clean")}\n')
+    for key, value in (("core.fsmonitor", program("fsmonitor")), ("log.showSignature", "true"),
+                       ("gpg.program", program("gpg")), ("include.path", "more")):
+        g(work, "config", key, value)
+    g(work / "part", "config", "core.fsmonitor", program("submodule"))
+    partial = root / "partial"
+    g(root, "clone", "-q", f"file://{root}/origin", "partial")
+    missing = g(partial, "rev-parse", "HEAD^{tree}").strip()
+    (partial / ".git" / "objects" / missing[:2] / missing[2:]).unlink(missing_ok=True)
+    for pack in (partial / ".git" / "objects" / "pack").glob("*"):
+        pack.unlink()
+    for key, value in (("remote.origin.promisor", "true"), ("extensions.partialClone", "origin"),
+                       ("remote.origin.url", "ssh://example.invalid/x"),
+                       ("core.sshCommand", program("ssh"))):
+        g(partial, "config", key, value)
+    for repo in (work, partial):
+        for args in (("log", "-1"), ("status",)):
+            subprocess.run(["git", "-C", str(repo), *args], env=who, capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=20)
+    seen = sorted(p.name for p in ran.iterdir())
+    check("git run in them as they are does run what they name",
+          {"clean", "fsmonitor", "gpg", "ssh", "submodule"} <= set(seen), seen)
+    for mark in ran.iterdir():
+        mark.unlink()
+    state = system.repo_state(work)
+    system.repo_state(partial)
+    system.repo_state(work / "part")
+    check("reading their state runs nothing they name", not list(ran.iterdir()),
+          sorted(p.name for p in ran.iterdir()))
+    check("and the state is still right", (state["ahead"], state["behind"], state["dirty"])
+          == ("2", "1", "a.txt;part;.gitattributes;new.txt"), state)
 
 
 def main() -> int:
@@ -559,6 +678,8 @@ def main() -> int:
             system.git_raw_log(repo, residual) or "")})
         check("a file no commit ever had is a local patch, by path",
               local.flavour == "patched" and local.patched == ("addons/web/a.py",), local)
+
+        _check_client_repositories(root / "delivered", check)
 
         # --- modules along the chain, on real OCA-like repositories ----------------------
         org = root / "OCA"

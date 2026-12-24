@@ -25,6 +25,12 @@ All notable changes to this project are documented here. The format is based on
 - **The demo seed sees its database on a server with many.** `grep -q` stopped reading at the match, and the script
   could take that for "it does not exist": `createdb` then failed instead of the message that says what to do.
 
+### Security
+- **Classifying a client's add-ons archive no longer runs what its repositories name.** Git obeys the configuration
+  in the `.git` that comes in the archive, which can name programs: a filter, a monitor, a signature program or
+  the command that reaches the remote. A prepared archive ran its own code as you, and could contact the client's
+  remote. Git now reads those repositories through a directory of the tool's own.
+
 ## [0.3.1] - 2026-10-09
 
 ### Changed
