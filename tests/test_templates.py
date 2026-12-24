@@ -279,6 +279,39 @@ def test_the_report_leads_with_what_is_still_open():
     assert "ran nothing this time" in report
 
 
+def test_a_resumed_run_still_reports_the_errors_of_the_steps_it_skipped(tmp_path, monkeypatch):
+    from odoo_dwg.workflows import migration
+
+    monkeypatch.setattr(MigrationEnv, "base_dir", str(tmp_path))
+    monkeypatch.setattr(migration, "journal_since", lambda *a: "")
+    env = MigrationEnv(source="16.0", target="18.0")
+    env.logs_dir.mkdir(parents=True)
+    # Odoo writes UTC; the driver, local time.
+    (env.logs_dir / "17.0.log").write_text(
+        "2026-09-20 09:04:00,1 9 ERROR db odoo.modules.registry: could not load sale_x\n", encoding="utf-8")
+    first = [
+        "2026-09-20T11:00:00+02:00\tabc\t-\trun-start\t16.0 -> 18.0",
+        "2026-09-20T11:00:01+02:00\tabc\t17.0\tstart\t",
+        "2026-09-20T11:05:00+02:00\tabc\t17.0\tok\t",
+        "2026-09-20T11:05:01+02:00\tabc\t18.0\tstart\t",
+        "2026-09-20T11:09:00+02:00\tabc\t18.0\tfail\t18.0: the post-step hook failed",
+    ]
+    report, open_items = migration.build_report(env, "\n".join(first))
+    assert ("Step 18.0 failed", "18.0: the post-step hook failed") in open_items  # not "exit 18.0: …"
+
+    resumed = first + [
+        "2026-09-20T12:00:00+02:00\tabc\t-\trun-start\t16.0 -> 18.0",
+        "2026-09-20T12:00:01+02:00\tabc\t17.0\tskip\t",
+        "2026-09-20T12:00:02+02:00\tabc\t18.0\tstart\t",
+        "2026-09-20T12:09:00+02:00\tabc\t18.0\tok\t",
+        "2026-09-20T12:09:01+02:00\tabc\t-\trun-ok\t",
+    ]
+    report, open_items = migration.build_report(env, "\n".join(resumed))
+    assert open_items == [("Step 17.0 passed with 1 error line(s)", "first: could not load sale_x")]
+    assert "carried out from `2026-09-20T11:00:01+02:00`" in report
+    assert "| ERROR | `odoo.modules.registry` | 1 | could not load sale_x |" in report
+
+
 def test_a_report_with_nothing_recorded_says_so_rather_than_looking_clean():
     env = MigrationEnv(source="16.0", target="18.0")
     report = templates.render_migration_report(env, [], {}, {}, [])

@@ -45,6 +45,11 @@ All notable changes to this project are documented here. The format is based on
   website. It now comes back with `https://`, as OpenUpgrade writes it.
 - **The mail capture works when the client's first mail server uses a certificate, or is a user's own (19.0).** It
   stopped with a database error.
+- **The migration report no longer forgets errors when a run is resumed.** The second run skips the steps already done,
+  and the report then said that no step's log held an error. It now shows each step from the run that carried it out.
+  **If you resumed a migration, generate its report again.**
+- **Following a migration works after a failure.** A resumed run showed as failed from the start. And a run stopped by a
+  hook, a repair, a checkpoint or Ctrl-C left its step as "running" for ever; it is now recorded, with the reason.
 - The driver no longer stops when the source dump grants rights to a role this host does not have.
 
 ### Security

@@ -53,7 +53,12 @@ confirmation: the only thing between an operator and a lost database is that nam
 
 The driver SHALL append one line per event to a step log in the environment's logs directory: when it
 happened, which run it belongs to, which step, what happened — started, succeeded, failed, was skipped as
-already checkpointed, or restored — and, for a failure, the code the step exited with.
+already checkpointed, or restored — and, for a failure, the code the step exited with or, when it was not Odoo
+that failed, what did.
+
+**Every way out other than success SHALL be recorded**: a hook, a repair or a checkpoint that fails, a command that
+stops the script, and an interruption by the operator. It SHALL be recorded on the step that was running, or on
+none when there was none.
 
 It SHALL be **appended and never rewritten**, so a run interrupted mid-step still leaves a readable record,
 and SHALL accumulate across runs: the file is the history of every attempt on that chain.
@@ -70,9 +75,19 @@ step reached for while it ran.
 - **WHEN** a step exits non-zero
 - **THEN** the step log holds its start and then its failure with that exit code, and no run-completed event
 
+#### Scenario: A hook that fails
+
+- **WHEN** a step's hook fails
+- **THEN** the step log holds the step's failure, with the hook as its reason
+
+#### Scenario: The operator stops the run
+
+- **WHEN** the operator presses Ctrl-C while a step is running
+- **THEN** the step log holds that step's failure
+
 #### Scenario: An interrupted run still leaves a record
 
-- **WHEN** a run is killed while a step is running
+- **WHEN** a run is killed with no chance to write, while a step is running
 - **THEN** the step log holds every event up to that step's start
 
 #### Scenario: A step's window can be asked of the journal
@@ -87,7 +102,9 @@ what the driver writes as it goes, and that only **reads**: where the chain is, 
 saying, and what it has reached for outside its own machine since that step began.
 
 It SHALL show every step of the chain, including those the run has not reached — what has not happened yet
-is part of knowing where a chain is — with each step's state and how long it took, or has been taking.
+is part of knowing where a chain is — with each step's state and how long it took, or has been taking. It SHALL
+also show the client-modules stage once it runs. A run that resumes another SHALL be followed as itself: the
+earlier failure is not its outcome.
 
 Stopping the watch SHALL NOT touch the run: the driver is another process, and the action SHALL say so on
 leaving. It SHALL return to the migration menu rather than abandoning the section, since stopping a watch is
@@ -135,8 +152,9 @@ host did while it ran. Refusals SHALL come first: on a host with the outbound fi
 anywhere but localhost, so a refusal is the half worth reading. Where the journal cannot be read the report
 SHALL say the answers were unavailable rather than imply there were none.
 
-A step reported as skipped SHALL be shown as having run nothing that time, so its silence is not read as a
-clean run.
+A step reported as skipped SHALL be shown as having run nothing that time. Its log and its reach SHALL be those of
+the run that carried it out, named by its times, and an error in that log SHALL be open like any other. Where that
+run is not recorded, the report SHALL say so.
 
 #### Scenario: What is open comes before what happened
 
@@ -147,6 +165,11 @@ clean run.
 
 - **WHEN** a step exits zero and its log holds an ERROR line
 - **THEN** the report names it as open, with the first such message
+
+#### Scenario: A resumed run
+
+- **WHEN** a step ended well with an error in its log, the next one failed, and a second run resumed from there and ended
+- **THEN** the report names the first step's error as open, though the second run skipped it
 
 #### Scenario: A step's reach is asked for by its own window
 
