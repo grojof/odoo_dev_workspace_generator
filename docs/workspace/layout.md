@@ -16,7 +16,7 @@ read-only repo cache** reused across workspaces, and one **per-client workspace*
 ```
 ~/odoo-workspaces/
 ├── .repos/                              # shared cache (one clone per version)
-│   ├── odoo-17.0/  odoo-18.0/  ...      # git clone --depth 1 --branch <ver> --single-branch
+│   ├── odoo-18.0/  ocb-18.0/  ...       # git clone --depth 1 --branch <ver> --single-branch
 │   └── oca/<repo>-<ver>/ ...            # OCA repos on the matching branch
 └── <name>/                             # a client workspace
     ├── addons-custom/                   # your modules, and repositories with modules inside
@@ -39,7 +39,7 @@ read-only repo cache** reused across workspaces, and one **per-client workspace*
 - **Per-version HTTP port**: `http_port_base + step` per major, ordered by major, so versions never collide
   (e.g. base 8069 → 8069 / 8079 / 8089). The live-chat/bus port is `http_port + 1000`.
 - **Composed `addons_path`** (precedence): the directories of `addons-custom` with modules (see below) → each
-  OCA repo (via its per-version symlink) → the shared `odoo/addons`.
+  OCA repo (via its per-version symlink) → the shared Odoo or OCB `addons`.
 - **Venv ready marker**: `.venv/odoo<major>/.odwg-ready`, written once every install in that venv finished.
   A build is skipped on the marker, never on the directory, so an interrupted build is redone.
 - **Development posture in every generated `odoo.conf`**: `http_interface = 127.0.0.1` (the instance is not
@@ -218,6 +218,21 @@ The workspace is set up for the **official** Odoo extension (`Odoo.odoo`) and it
 `odools.toml` with one profile per version (switch it from the status bar), Pylance turned off so Python is
 analysed once, and no `jsconfig.json`. What is emitted, what is deliberately not, and how to keep up with the
 extension's releases: [editor integration](editor.md).
+
+## Official Odoo or OCB
+
+[OCB](https://github.com/OCA/OCB) (Odoo Community Backports) is OCA's branch of each Odoo version, with fixes that
+official Odoo does not have. Work on the one your client runs in production.
+
+A new workspace asks for it, and **Manage → Change between Odoo and OCB** changes it later, for all the workspace's
+versions. Afterwards:
+
+- stop the instances you had running;
+- in each database you keep, update every module once (`-u all`): views and data are only read again when a module is
+  updated.
+
+A new database on OCB has fewer modules than on official Odoo, because OCB
+[does not install some by itself](../migration/environment.md#what-is-generated).
 
 ## Shared clones are shallow
 

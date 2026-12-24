@@ -529,6 +529,7 @@ reused across workspaces.
 |---------|----------|-----------|--------|------|
 {version_rows}
 
+- Odoo's code: {"OCB, OCA's branch with backported fixes" if cfg.core == "ocb" else "official Odoo"}
 - OCA repositories: {oca}
 - Custom addons: `addons-custom/` · OCA addons (symlinks): `addons-oca/`
 
@@ -612,7 +613,7 @@ The database prompt offers `{cfg.name}`. Breakpoints in your addons stop in all 
 scripts and tests. Odoo 12 runs tests only on a database created with demo data.
 
 The shared Odoo clones are shallow (no history). For `git log`/`git blame` on the Odoo source, run
-`git -C {cfg.repos_dir}/odoo-<version> fetch --unshallow` once.
+`git -C {cfg.repos_dir}/{cfg.core}-<version> fetch --unshallow` once.
 """
 
 

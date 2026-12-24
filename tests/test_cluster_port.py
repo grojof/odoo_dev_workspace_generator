@@ -65,6 +65,7 @@ def test_a_quick_workspace_takes_the_local_port(monkeypatch):
     monkeypatch.setattr(system, "_clusters", lambda: [(16, 5433, True)])
     answers = iter(["acme", "18.0", ""])
     monkeypatch.setattr(workspace, "ask_text", lambda *a, **k: next(answers))
+    monkeypatch.setattr(workspace, "choose", lambda *a, **k: "Odoo")
     cfg = workspace._quick_profile()
     assert cfg is not None and cfg.db_port == 5433
     cfg.normalize_defaults()  # as creation does before it renders

@@ -684,6 +684,8 @@ class WorkspaceConfig:
     # symlinked into the workspace's ``addons-oca``. Empty by default — no
     # opinionated preset; fully profile-configurable.
     oca_repos: list[str] = field(default_factory=list)
+    #: Odoo's code for every version: ``odoo``, the official one, or ``ocb``, OCA's branch with backported fixes.
+    core: str = "odoo"
     #: What ``addons-custom`` holds for each version (``system.find_custom_addons``). Read from the disk
     #: each time and never kept in the profile, which would go on naming what is no longer there.
     custom_addons: dict[str, list[Path]] = field(default_factory=dict, repr=False, compare=False)
@@ -768,8 +770,17 @@ class WorkspaceConfig:
 
     # --- shared repo cache paths -----------------------------------------
 
+    @property
+    def core_url(self) -> str:
+        return f"{self.oca_url_base}/OCB" if self.core == "ocb" else self.odoo_repo_url
+
+    @property
+    def core_label(self) -> str:
+        """How a plan names the core: ``Odoo`` or ``OCB``."""
+        return CORE_LABELS[self.core]
+
     def odoo_clone_dir(self, version: str) -> Path:
-        return self.repos_dir / f"odoo-{version}"
+        return self.repos_dir / f"{self.core}-{version}"
 
     def oca_clone_dir(self, repo: str, version: str) -> Path:
         return self.repos_dir / "oca" / f"{repo}-{version}"
@@ -824,6 +835,8 @@ class WorkspaceConfig:
             errors.append(tf("At least one Odoo version is required."))
         else:
             errors += [e for e in map(version_error, self.versions) if e]
+        if self.core not in tuple(CORE_FLAVOURS):
+            errors.append(tf("Invalid core: {!r} (one of {}).", self.core, ", ".join(CORE_FLAVOURS)))
         if not isinstance(self.oca_repos, list):
             errors.append(tf("oca_repos must be a list of OCA repository names."))
         else:
@@ -1003,6 +1016,7 @@ CORE_FLAVOURS = {
     "odoo": "https://github.com/odoo/odoo",
     "ocb": "https://github.com/OCA/OCB",
 }
+CORE_LABELS = {"odoo": "Odoo", "ocb": "OCB"}
 
 
 _CONFIG_CORE_RE = re.compile(r"/(odoo|ocb)-\d+\.0/addons\s*(?:,|$)", re.M)
@@ -1075,7 +1089,7 @@ class MigrationEnv:
     @property
     def step_core_label(self) -> str:
         """How a plan names the core: ``Odoo`` or ``OCB``."""
-        return "OCB" if self.step_core == "ocb" else "Odoo"
+        return CORE_LABELS[self.step_core]
 
     @property
     def root(self) -> Path:

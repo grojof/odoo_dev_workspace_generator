@@ -17,6 +17,7 @@ from .. import planners, preflight, templates
 from ..i18n import t, tf
 from ..intake import pip_requirements
 from ..models import (
+    CORE_LABELS,
     GIT_BRANCH_RE,
     GIT_URL_RE,
     OCA_REPO_RE,
@@ -93,10 +94,14 @@ def _quick_profile() -> WorkspaceConfig | None:
     name = ask_text("Workspace name", required=True)
     versions_raw = ask_text("Odoo versions (comma-separated)", "18.0", required=True)
     versions = [v.strip() for v in versions_raw.split(",") if v.strip()]
+    label = choose("Odoo's code: Odoo is the official one, OCB is OCA's branch of it with backported fixes",
+                   list(CORE_LABELS.values()), default_index=0)
+    if not label:
+        return None
     oca_raw = ask_text("OCA repositories (comma-separated, optional)", "")
     oca = [r.strip() for r in oca_raw.split(",") if r.strip()]
     # The host's own cluster: on WSL 2 loopback 5432 may be another distribution's.
-    return WorkspaceConfig(name=name, versions=versions, oca_repos=oca, db_port=local_db_port())
+    return WorkspaceConfig(name=name, versions=versions, core=label.lower(), oca_repos=oca, db_port=local_db_port())
 
 
 def _load_profile() -> WorkspaceConfig | None:
@@ -410,6 +415,22 @@ def _add_client_repo(cfg: WorkspaceConfig) -> None:
     _check_client_modules(cfg)
 
 
+def _change_core(cfg: WorkspaceConfig) -> None:
+    """Official Odoo to OCB, or back, for every version. The databases stay as they are."""
+    candidate = replace(cfg, core="odoo" if cfg.core == "ocb" else "ocb")
+    print(level_text("INFO", tf("{} runs on {}. This changes it to {}, for all its versions.",
+                                cfg.name, cfg.core_label, candidate.core_label)))
+    _look_for_addons(candidate)
+    commands = planners.plan_repo_cache(candidate, exists=_exists)
+    commands += planners.plan_core_requirements(
+        candidate, [v for v in candidate.versions if candidate.venv_ready_marker(v).exists()])
+    commands += planners.plan_refresh_files(candidate, _existing_interpreters(candidate), _read, _stamp())
+    if _apply_if_confirmed(commands):
+        cfg.core = candidate.core
+        print(level_text("INFO", t("Stop the instances you have running. In each database you keep, update every "
+                                   "module once (-u all): its views and data are still the other core's.")))
+
+
 def _add_version(cfg: WorkspaceConfig) -> None:
     version = ask_text("New Odoo version (e.g. 19.0)", required=True)
     error = version_error(version)
@@ -489,6 +510,7 @@ def _manage_workspace() -> None:
                 "Regenerate a venv",
                 "Refresh shared repos",
                 "Add a version",
+                "Change between Odoo and OCB",
                 "Add OCA repositories",
                 "Add a client's repository",
                 "Check what the client's modules need",
@@ -512,6 +534,8 @@ def _manage_workspace() -> None:
             _refresh_repos(cfg)
         elif action == "Add a version":
             _add_version(cfg)
+        elif action == "Change between Odoo and OCB":
+            _change_core(cfg)
         elif action == "Add OCA repositories":
             _add_oca_repos(cfg)
         elif action == "Add a client's repository":
