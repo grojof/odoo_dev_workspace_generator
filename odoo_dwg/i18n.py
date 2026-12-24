@@ -403,6 +403,38 @@ _ES: dict[str, str] = {
     "Add OCA repositories": "Añadir repositorios de la OCA",
     "Add a client's repository": "Añadir un repositorio del cliente",
     "Check what the client's modules need": "Comprobar qué necesitan los módulos del cliente",
+    "Restore a client's copy, neutralised": "Restaurar la copia de un cliente, neutralizada",
+    "Backup of the client's database (.zip, .dump, .sql or .sql.gz)":
+        "Copia de la base del cliente (.zip, .dump, .sql o .sql.gz)",
+    "The zip has no dump.sql, or has several: it is not a backup of one Odoo database.":
+        "El zip no tiene dump.sql, o tiene varios: no es la copia de una base de Odoo.",
+    "It is a tar archive. Unpack it, and give the database dump that is inside.":
+        "Es un archivo tar. Descomprímelo e indica el volcado de la base que hay dentro.",
+    "It is not a PostgreSQL dump.": "No es un volcado de PostgreSQL.",
+    "The backup is of Odoo {}, which this workspace does not have ({}).":
+        "La copia es de Odoo {}, que este workspace no tiene ({}).",
+    "Odoo version of the backup": "Versión de Odoo de la copia",
+    "Name for the database": "Nombre para la base de datos",
+    "{} exists, with the files of another database of that name. It is not replaced.":
+        "{} existe, con los archivos de otra base con ese nombre. No se reemplaza.",
+    "Archive of its attached files, the filestore (optional)": "Archivo con sus adjuntos, el filestore (opcional)",
+    "Without the filestore the copy has no attachments, and shows no images.":
+        "Sin el filestore la copia no tiene adjuntos ni muestra imágenes.",
+    "Database {} is half done, and Odoo does not see it. To delete it: {}":
+        "La base {} está a medias y Odoo no la ve. Para borrarla: {}",
+    "Restore error: {} (all of them in {})": "Error al restaurar: {} (todos en {})",
+    "The backup had {} command(s) for psql, which a dump of Odoo does not have. They were not run. Find out where the backup comes from.":
+        "La copia tenía {} orden(es) para psql, que un volcado de Odoo no tiene. No se han ejecutado. Averigua de dónde viene la copia.",
+    "The database is of Odoo {}, not {}: do not open it with this version.":
+        "La base es de Odoo {}, no {}: no la abras con esta versión.",
+    "{} installed module(s) have no code in this workspace: {}. Add their repositories before you open the database.":
+        "{} módulo(s) instalado(s) no tienen código en este workspace: {}. Añade sus repositorios antes de abrir la base.",
+    "{} is in OCA's {}.": "{} está en el repositorio de la OCA {}.",
+    "To open it: {}": "Para abrirla: {}",
+    "Create database {}, which Odoo does not see yet": "Crear la base {}, que Odoo todavía no ve",
+    "Put its attached files in {}": "Poner sus adjuntos en {}",
+    "Check that nothing in {} can act on the outside, and let Odoo see it":
+        "Comprobar que nada en {} puede actuar hacia fuera, y dejar que Odoo la vea",
     "Odoo {}: there are no modules in addons-custom.": "Odoo {}: no hay módulos en addons-custom.",
     "Odoo {}: {} needs the module {}, which is in none of its add-ons directories.":
         "Odoo {}: {} necesita el módulo {}, que no está en ninguna de sus carpetas de add-ons.",

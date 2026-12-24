@@ -725,6 +725,11 @@ def modules_needed(custom: list[Path], directories: list[Path]) -> tuple[list[st
     return sorted(needed), {name: sorted(who) for name, who in sorted(missing.items())}
 
 
+def without_code(installed: list[str], directories: list[Path]) -> list[str]:
+    """The installed modules that are in none of ``directories``."""
+    return [name for name in installed if not any(_manifest(d / name) is not None for d in directories)]
+
+
 def manifest_auto_install(path: Path) -> list[str] | None:
     """What must be installed for Odoo to install this module by itself, or None
     when it never does. ``auto_install: True`` means all of ``depends``; from 16.0

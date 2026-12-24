@@ -165,6 +165,19 @@ KNOWN_RESTORE_ERRORS: tuple[RestoreErrorClass, ...] = (
         "reference array_cat() and similar with anyarray must be recreated "
         "(https://www.postgresql.org/docs/release/14.0/)",
     ),
+    RestoreErrorClass(
+        "newer-setting", r'unrecognized configuration parameter "\w+"',
+        "A setting of the session that restores, written by a newer pg_dump than this server. It is not data.",
+        "pg_dump writes SET statements at the start of a dump (17 added transaction_timeout: "
+        "https://www.postgresql.org/docs/release/17.0/)",
+    ),
+    RestoreErrorClass(
+        "role-of-the-client", r'role "[^"]+" does not exist',
+        "An owner or a permission for a role of the client's server, which this one does not have. The restored "
+        "tables are the restoring role's.",
+        "pg_dump --no-owner and --no-acl, which a plain dump may have been made without "
+        "(https://www.postgresql.org/docs/current/app-pgdump.html)",
+    ),
 )
 
 
@@ -213,6 +226,16 @@ def parse_restore_errors(stderr: str) -> list[RestoreError]:
             continue
         i += 1
     return errors
+
+
+def parse_psql_errors(stderr: str) -> tuple[list[RestoreError], int]:
+    """The errors of a plain dump, and how many commands of ``psql`` it had, which were refused.
+
+    One of those is expected and not counted: the dump's own ``\\restrict``, which recent versions of pg_dump
+    write. Its ``\\unrestrict`` is refused with another message, for its key."""
+    errors = re.findall(r"^psql:.*?:\d+: ERROR:\s+(.*)$", stderr, re.MULTILINE)
+    refused = len(re.findall(r"backslash commands are restricted", stderr))
+    return [RestoreError(message) for message in errors], max(0, refused - 1)
 
 
 def classify(errors: list[RestoreError]) -> list[tuple[RestoreError, RestoreErrorClass | None]]:
