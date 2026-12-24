@@ -101,7 +101,7 @@ These are not in the suite. **What each one covers and needs is stated once**, i
 ```bash
 python tools/verify_support_matrix.py      # the support matrix, re-derived from its official sources
 python tools/verify_odools_config.py       # the editor config vs the latest official OdooLS release
-python tools/verify_workspace_versions.py  # build + start Odoo 12-19 in a throwaway workspace
+python tools/verify_workspace_versions.py  # build + start Odoo 12-20 in a throwaway workspace
 python tools/verify_egress_pins.py         # OpenSnitch/Mailpit pins vs their signed/published sources
 python tools/verify_migration_driver.py    # the generated migration driver, against stub binaries
 python tools/verify_generated_shell.py     # ShellCheck over every generated script
@@ -122,6 +122,9 @@ python tools/verify_filed_declarations.py  # keep a source's filed declarations,
 python tools/verify_retired_modules.py     # retire modules before the chain, against a throwaway PostgreSQL
 python tools/verify_migrated_payments.py   # the payments repair's duplicates and journals, against a throwaway PostgreSQL
 python tools/verify_menu_references.py     # keep and put back rows pointing at menus, against a throwaway PostgreSQL
+python tools/verify_client_repositories.py # a client's repositories in a workspace, with real git
+python tools/verify_addon_libraries.py     # the add-ons' Python libraries, installed in a real venv
+python tools/verify_restore_copy.py        # restore a client's backup in every format, against a throwaway PostgreSQL
 ```
 
 End-to-end validation (cloning Odoo, building venvs, running `odoo-bin`, migrations) happens on a real

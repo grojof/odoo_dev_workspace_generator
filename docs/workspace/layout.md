@@ -89,6 +89,36 @@ them, per version:
 It runs by itself after adding a client's repository. Run it again after rebuilding a venv if those libraries are
 in no `requirements.txt`: only the check installed them.
 
+## A client's copy in the workspace
+
+**Manage → Restore a client's copy, neutralised** takes a backup of the client's database and leaves it ready to
+open. It asks for the backup and for a name, and it knows these formats by their content:
+
+| Backup | Where it comes from |
+|---|---|
+| `.zip` with `dump.sql` | Odoo's database manager and Odoo Online (*Download Backup*). It usually brings the filestore |
+| `.dump` | `pg_dump -Fc` |
+| `.sql`, `.sql.gz` | `pg_dump` in plain format |
+
+If the filestore does not come in the backup, it asks for its archive (`.zip`, `.tar`, `.tar.gz`). Without it
+the copy has no attachments or images.
+
+Odoo does not see the database until the end: the tool restores it, [neutralises it](../migration/production-copies.md#neutralising-a-copy-of-production),
+checks that nothing in it can act on the outside, and only then shows it. If something fails half-way, no Odoo runs
+its scheduled jobs, and the tool says how to delete it.
+
+At the end it names:
+
+- the modules installed in the database that the workspace has no code for, such as Enterprise's. Add their
+  repositories before you open it;
+- the errors of the restore that may matter. All of them are in `logs/restore-<database>.stderr`.
+
+It never replaces a database or a filestore that exists. The users and passwords of the copy are the client's.
+
+A plain dump is a script that `psql` runs, and could carry commands for the shell. They are refused, as Odoo's own
+restore does ([`\restrict`](https://www.postgresql.org/docs/current/app-psql.html)). This needs a `psql` updated
+after August 2025; with an older one it stops and says so.
+
 ## Scheduled jobs from 19.0 on
 
 Up to 18.0, a server started like this runs the scheduled jobs of the databases it

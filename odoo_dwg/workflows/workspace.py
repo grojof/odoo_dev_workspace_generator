@@ -8,16 +8,18 @@ destructive step behind an exact-phrase confirmation.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from .. import planners, preflight, templates
+from .. import backup, planners, preflight, templates
 from ..i18n import t, tf
-from ..intake import pip_requirements
+from ..intake import classify, parse_psql_errors, parse_restore_errors, pip_requirements
 from ..models import (
     CORE_LABELS,
+    DB_NAME_RE,
     GIT_BRANCH_RE,
     GIT_URL_RE,
     OCA_REPO_RE,
@@ -44,7 +46,10 @@ from ..system import (
     git_branches,
     list_dirs,
     local_db_port,
+    pg_restore_lists,
     preview_commands,
+    psql_rows,
+    psql_scalar,
     run,
     uv_python_minors,
 )
@@ -345,6 +350,104 @@ def _check_client_modules(cfg: WorkspaceConfig) -> None:
             _apply_if_confirmed([planners.plan_module_libraries(cfg, version, install)])
 
 
+def _filestore(cfg: WorkspaceConfig, version: str, database: str) -> Path:
+    """Where Odoo keeps a database's attached files: the ``data_dir`` of the instance's configuration, or
+    Odoo's own default (``odoo/tools/config.py``, ``_get_default_datadir``)."""
+    conf = _read(cfg.config_file(version)) or ""
+    named = re.search(r"^data_dir\s*=\s*(\S.*?)\s*$", conf, re.MULTILINE)
+    share = os.environ.get("XDG_DATA_HOME") or "~/.local/share"
+    data = Path(named.group(1)) if named else Path(share) / "Odoo"
+    return data.expanduser() / "filestore" / database
+
+
+def _restore_copy(cfg: WorkspaceConfig) -> None:
+    """Restore a client's backup into a database of the workspace, neutralised before Odoo can see it."""
+    path = Path(ask_text("Backup of the client's database (.zip, .dump, .sql or .sql.gz)", required=True)).expanduser()
+    if not path.is_file():
+        print(level_text("ERROR", tf("Cannot read {}.", str(path))))
+        return
+    copy = backup.read_backup(path)
+    problem = t(copy.problem)
+    if copy.kind == backup.CUSTOM:
+        listed, detail = pg_restore_lists(str(path))
+        problem = "" if listed else detail
+    if problem:
+        print(level_text("ERROR", problem))
+        return
+    if copy.version and copy.version not in cfg.versions:
+        print(level_text("ERROR", tf("The backup is of Odoo {}, which this workspace does not have ({}).",
+                                     copy.version, ", ".join(cfg.versions))))
+        return
+    version = copy.version or (cfg.versions[0] if len(cfg.versions) == 1 else
+                               choose("Odoo version of the backup", cfg.versions, default_index=None))
+    if not version:
+        return
+    database = ask_text("Name for the database", f"{cfg.name}_{odoo_major(version)}".replace("-", "_"))
+    if not DB_NAME_RE.fullmatch(database):
+        print(level_text("ERROR", tf("Invalid database name: {}", database)))
+        return
+    where = (cfg.db_host, cfg.db_port, cfg.db_user)
+    filestore = _filestore(cfg, version, database)
+    if psql_scalar(f"SELECT count(*) FROM pg_database WHERE datname = '{database}'", "postgres", *where) != "0":
+        print(level_text("ERROR", tf("Database {} exists (or cannot be checked); it is not replaced.", database)))
+        return
+    if filestore.exists():
+        print(level_text("ERROR", tf("{} exists, with the files of another database of that name. It is not replaced.",
+                                     str(filestore))))
+        return
+    files = path if copy.files else None
+    if files is None:
+        given = ask_text("Archive of its attached files, the filestore (optional)", "")
+        if given:
+            files = Path(given).expanduser()
+            if not files.is_file():
+                print(level_text("ERROR", tf("Cannot read {}.", str(files))))
+                return
+        else:
+            print(level_text("WARN", t("Without the filestore the copy has no attachments, and shows no images.")))
+    try:
+        done = _apply_if_confirmed(planners.plan_restore_copy(cfg, version, path, copy.kind, database, files, filestore))
+    except RuntimeError:
+        if psql_scalar(f"SELECT datistemplate FROM pg_database WHERE datname = '{database}'", "postgres", *where) == "t":
+            print(level_text("WARN", tf(
+                "Database {} is half done, and Odoo does not see it. To delete it: {}", database,
+                f"psql -h {cfg.db_host} -p {cfg.db_port} -U {cfg.db_user} -d postgres "
+                f"-c 'ALTER DATABASE \"{database}\" IS_TEMPLATE false' -c 'DROP DATABASE \"{database}\"'")))
+        raise
+    if done:
+        _report_copy(cfg, version, copy.kind, database)
+
+
+def _report_copy(cfg: WorkspaceConfig, version: str, kind: str, database: str) -> None:
+    """What the restore left to know: its errors, its version, and the modules the workspace has no code for."""
+    where = (cfg.db_host, cfg.db_port, cfg.db_user)
+    log = planners.restore_copy_stderr(cfg, database)
+    text = _read(log) or ""
+    errors, refused = (parse_restore_errors(text), 0) if kind == backup.CUSTOM else parse_psql_errors(text)
+    for error, known in classify(errors):
+        if known is None:
+            print(level_text("WARN", tf("Restore error: {} (all of them in {})", error.message, str(log))))
+    if refused:
+        print(level_text("WARN", tf("The backup had {} command(s) for psql, which a dump of Odoo does not have. They "
+                                    "were not run. Find out where the backup comes from.", refused)))
+    base = psql_scalar("SELECT latest_version FROM ir_module_module WHERE name = 'base'", database, *where) or "?"
+    if not base.startswith(f"{version}."):
+        print(level_text("WARN", tf("The database is of Odoo {}, not {}: do not open it with this version.", base, version)))
+        return
+    rows = psql_rows("SELECT name FROM ir_module_module WHERE state IN ('installed', 'to upgrade') ORDER BY name",
+                     database, *where) or []
+    lacks = preflight.without_code([row[0] for row in rows], [
+        *cfg.addons_dirs(version), cfg.odoo_clone_dir(version) / "odoo" / "addons"])
+    if lacks:
+        print(level_text("WARN", tf("{} installed module(s) have no code in this workspace: {}. Add their repositories "
+                                    "before you open the database.", len(lacks), ", ".join(lacks))))
+        for module in lacks:
+            homes = _cached_oca_homes(cfg, module, version)
+            if homes:
+                print(level_text("INFO", tf("{} is in OCA's {}.", module, ", ".join(homes))))
+    print(level_text("OK", tf("To open it: {}", f"cd {cfg.root} && bash scripts/run-odoo{odoo_major(version)}.sh -d {database}")))
+
+
 def _add_oca_repos(cfg: WorkspaceConfig) -> None:
     raw = ask_text("OCA repositories to add (comma-separated)", required=True)
     new = [repo for repo in dict.fromkeys(r.strip() for r in raw.split(",")) if repo and repo not in cfg.oca_repos]
@@ -514,6 +617,7 @@ def _manage_workspace() -> None:
                 "Add OCA repositories",
                 "Add a client's repository",
                 "Check what the client's modules need",
+                "Restore a client's copy, neutralised",
                 "Capture a database's mail in Mailpit",
                 "Restore a database's mail configuration",
                 "Check whether a database can mail out",
@@ -542,6 +646,8 @@ def _manage_workspace() -> None:
             _add_client_repo(cfg)
         elif action == "Check what the client's modules need":
             _check_client_modules(cfg)
+        elif action == "Restore a client's copy, neutralised":
+            _restore_copy(cfg)
         elif action == "Capture a database's mail in Mailpit":
             capture_mail(cfg.db_host, cfg.db_port, cfg.db_user)
         elif action == "Restore a database's mail configuration":

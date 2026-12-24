@@ -21,6 +21,9 @@ Mail is one way a copy of production reaches the outside. A copy is armed in sev
 - **its IAP tokens and `database.uuid`** tell Odoo's services it is production;
 - **its links** point at the production server.
 
+To bring a client's backup to a workspace, use **Restore a client's copy, neutralised**
+([details](../workspace/layout.md#a-clients-copy-in-the-workspace)): it does this before Odoo can see the database.
+
 **Neutralise a database**, in the Workspace and Migration menus (phrase `NEUTRALISE`), turns all of that
 off. It first captures the mail ([mail capture](../host/egress-control.md#a-copied-database-still-mails-out-capture-it)),
 then applies a catalogue of rules:

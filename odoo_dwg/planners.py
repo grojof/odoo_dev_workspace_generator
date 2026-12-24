@@ -13,7 +13,7 @@ import shlex
 from collections.abc import Callable
 from pathlib import Path
 
-from . import egress, neutralise, retire, templates, tester
+from . import backup, egress, neutralise, retire, templates, tester
 from .i18n import tf
 from .models import (
     DB_NAME_RE,
@@ -1690,19 +1690,80 @@ def plan_intake_restore(env: MigrationEnv, dump: Path, reference: str) -> list[C
         raise ValueError(tf("Invalid database name: {}", reference))
     stderr = intake_restore_stderr(env)
     q = shlex.quote
+    undo = f"dropdb {_pg(env)} --force {q(reference)}"
     return [
         Command(tf("Create {}", str(env.findings_data_dir)),
                 f"mkdir -p {q(str(env.findings_data_dir))}"),
         Command(tf("Create database {}", reference),
                 f"createdb {_pg(env)} -T template0 -E UTF8 {q(reference)}"),
         Command(tf("Restore {} into {} (errors kept in {})", str(dump), reference, str(stderr)),
-                f"LC_ALL=C pg_restore {_pg(env)} --no-owner --no-acl -j 4 -d {q(reference)} "
-                f"{q(str(dump))} 2> {q(str(stderr))} "
-                f"|| tail -n 1 {q(str(stderr))} | grep -q 'errors ignored on restore' "
-                f"|| {{ tail -n 5 {q(str(stderr))} >&2; "
-                f"echo {q(f'The restore did not finish: {reference} is removed.')} >&2; "
-                f"dropdb {_pg(env)} --force {q(reference)}; exit 1; }}"),
+                _pg_restore(_pg(env), dump, reference, stderr, undo)),
     ]
+
+
+def _pg_restore(pg: str, dump: Path, database: str, stderr: Path, undo: str) -> str:
+    """Restore a custom dump, keeping its errors; ``undo`` runs if it did not reach the end."""
+    q = shlex.quote
+    return (f"LC_ALL=C pg_restore {pg} --no-owner --no-acl -j 4 -d {q(database)} {q(str(dump))} 2> {q(str(stderr))} "
+            f"|| tail -n 1 {q(str(stderr))} | grep -q 'errors ignored on restore' || {_not_finished(database, stderr, undo)}")
+
+
+def _not_finished(database: str, stderr: Path, undo: str) -> str:
+    q = shlex.quote
+    return (f"{{ tail -n 5 {q(str(stderr))} >&2; "
+            f"echo {q(f'The restore did not finish: {database} is removed.')} >&2; {undo}; exit 1; }}")
+
+
+def _psql_restore(pg: str, dump: Path, database: str, stderr: Path, undo: str) -> str:
+    """Restore a plain dump, which is a script: a ``\\!`` line in it would run a command of the shell.
+
+    ``\\restrict`` with a key the dump cannot know makes ``psql`` refuse every command that starts with a
+    backslash, as Odoo's own restore does. A ``psql`` that does not know it goes no further. Errors do not stop
+    it, as in ``pg_restore``; a dump that was cut does."""
+    q = shlex.quote
+    psql = f"LC_ALL=C psql -X -w -q {pg}"
+    return (
+        "set -o pipefail; KEY=$(python3 -I -c 'import secrets; print(secrets.token_hex())') && "
+        f"{{ {psql} -d postgres -v ON_ERROR_STOP=1 -c \"\\\\restrict $KEY\" 2> {q(str(stderr))} && "
+        f"python3 -I {q(backup.__file__)} sql {q(str(dump))} 2>> {q(str(stderr))} | "
+        f"{psql} -d {q(database)} -c \"\\\\restrict $KEY\" -f - > /dev/null 2>> {q(str(stderr))}; }} "
+        f"|| {_not_finished(database, stderr, undo)}"
+    )
+
+
+def plan_restore_copy(
+    cfg: WorkspaceConfig, version: str, dump: Path, kind: str, database: str, files: Path | None, filestore: Path,
+) -> list[Command]:
+    """A client's copy in a workspace, which Odoo does not see until nothing in it can act.
+
+    The database is created as a template: Odoo lists, opens by itself and runs the scheduled jobs of only those
+    that are not (``list_dbs``, 12.0-19.0 ``odoo/service/db.py``, 20.0 ``odoo/modules/db.py``). The last step
+    checks it and shows it, so a plan that stops half-way leaves nothing that runs."""
+    if not DB_NAME_RE.fullmatch(database):
+        raise ValueError(tf("Invalid database name: {}", database))
+    q, pg = shlex.quote, f"-h {shlex.quote(cfg.db_host)} -p {int(cfg.db_port)} -U {shlex.quote(cfg.db_user)}"
+    where = (cfg.db_host, cfg.db_port, cfg.db_user)
+    stderr = restore_copy_stderr(cfg, database)
+    url = f"http://127.0.0.1:{cfg.http_port_for(version)}"
+    show = f'ALTER DATABASE "{database}" IS_TEMPLATE false'
+    undo = f"{_psql('postgres', *where, show)} -q; dropdb {pg} --force {q(database)}"
+    restore = _pg_restore if kind == backup.CUSTOM else _psql_restore
+    return [
+        Command(tf("Create database {}, which Odoo does not see yet", database),
+                f"mkdir -p {q(str(stderr.parent))} && " + _psql("postgres", *where,
+                f"CREATE DATABASE \"{database}\" TEMPLATE template0 ENCODING 'UTF8' IS_TEMPLATE true")),
+        Command(tf("Restore {} into {} (errors kept in {})", str(dump), database, str(stderr)),
+                restore(pg, dump, database, stderr, undo)),
+        *([Command(tf("Put its attached files in {}", str(filestore)),
+                   f"python3 -I {q(backup.__file__)} files {q(str(files))} {q(str(filestore))}")] if files else []),
+        *plan_neutralise(database, *where, url),
+        Command(tf("Check that nothing in {} can act on the outside, and let Odoo see it", database),
+                f"{_psql(database, *where, neutralise.guard_sql(url))} -c {q(show)}"),
+    ]
+
+
+def restore_copy_stderr(cfg: WorkspaceConfig, database: str) -> Path:
+    return cfg.root / "logs" / f"restore-{database}.stderr"
 
 
 def plan_reader_role(env: MigrationEnv, reference: str, role: str, grants_sql: str,
