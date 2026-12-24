@@ -181,6 +181,23 @@ def _ledger_of(plans) -> fl.Ledger:
                                 if k.endswith("findings.json")))
 
 
+def test_the_reader_role_of_an_existing_role_hides_the_views_that_read_a_secret(env, monkeypatch, capsys):
+    plans: list = []
+    monkeypatch.setattr(wi, "apply_if_confirmed", lambda commands: plans.append(commands) or True)
+    monkeypatch.setattr(wi, "psql_scalar", lambda *a, **k: "1")
+    rows = {it.READER_COLUMNS_SQL: [["res_users", "id"], ["res_users", "password"], ["v_user", "note"]],
+            it.READER_VIEWS_SQL: [["v_user", "res_users", "password"]]}
+    monkeypatch.setattr(wi, "psql_rows", lambda sql, *a, **k: rows[sql])
+    _answers(monkeypatch, "acme_reader", "ACME")
+    wi.create_reader(env)
+    grants, *more = plans[0]
+    assert not more and "CREATE ROLE" not in grants.command  # it exists: only its grants change
+    assert 'REVOKE SELECT ON public."v_user" FROM "acme_reader";' in grants.command
+    assert "v_user" in capsys.readouterr().out
+    hidden = next(v for k, v in _files(plans[-1]).items() if k.endswith("intake-hidden-columns.tsv"))
+    assert hidden.splitlines() == ["table\tcolumn", "res_users\tpassword", "v_user\t*"]
+
+
 def test_the_survey_ranks_what_is_armed_by_the_catalogue(env, monkeypatch, written):
     monkeypatch.setattr(wi, "armed_state", lambda *a: [nz.Armed("sii-oca", 1, "ACME"),
                                                        nz.Armed("crons", 4, "Mail queue")])

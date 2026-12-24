@@ -228,30 +228,86 @@ def classify(errors: list[RestoreError]) -> list[tuple[RestoreError, RestoreErro
 
 #: Column names that hold secrets, whatever the table and version: passwords,
 #: keys, tokens, and attachment contents. A foreign key (``*_id``) is not one.
+#: Reviewed against every stored field Odoo 17.0-20.0 reserves to administrators, and
+#: wide on purpose: a column hidden for nothing gives a permission error, a secret
+#: left out gives nothing away until someone reads it.
 SECRET_COLUMN_RE = re.compile(
-    r"passw|secret|token|private_key|public_key|api_?key|smtp_pass|totp|^db_datas$|"
-    r"^index_content$")
-#: Secrets whose column name says nothing: every system parameter's value.
-SECRET_COLUMNS: tuple[tuple[str, str], ...] = (("ir_config_parameter", "value"),)
+    r"passw|pwd|secret|token|credential|totp|hmac|csid|(^|_)(otp|pin)$|"
+    r"(^|_)keys?$|private_key|public_key|api_?key|(sha|hash)_?(key|iv|request|response)|_salt$|"
+    r"smtp_pass|authorization_code$|access_code$|webhook_(url|uuid)$|^db_datas$|^index_content$",
+    re.IGNORECASE)
+#: Secrets whose column name says nothing.
+SECRET_COLUMNS: frozenset[tuple[str, str]] = frozenset({
+    ("ir_config_parameter", "value"),
+    # The first characters of the key itself, to find it by (base/models/res_users.py).
+    ("res_users_apikeys", "index"), ("auth_totp_device", "index"),
+    # What charges a customer's saved card again (payment/models/payment_token.py).
+    ("payment_token", "provider_ref"), ("payment_token", "acquirer_ref"),
+    ("payment_token", "authorize_profile"),
+    # Whoever has the code spends the balance: gift cards and eWallets.
+    ("loyalty_card", "code"), ("gift_card", "code"),
+    # Where a push message reaches a user's browser.
+    ("mail_push_device", "endpoint"), ("mail_partner_device", "endpoint"),
+    ("res_company", "l10n_pl_edi_session_id"),
+})
+#: Columns called a key that only name a record, which the audits read.
+NOT_SECRET: frozenset[tuple[str, str]] = frozenset({
+    ("ir_config_parameter", "key"), ("ir_ui_view", "key"), ("ir_asset", "key"),
+    ("ir_attachment", "key"), ("theme_ir_ui_view", "key"), ("theme_ir_asset", "key"),
+    ("theme_ir_attachment", "key"), ("ir_model", "website_form_key"),
+    ("queue_job", "identity_key"), ("res_users_settings", "push_to_talk_key"),
+})
+
+#: Every column of the schema's tables and views, from ``pg_attribute``:
+#: ``information_schema`` lists only what the connected role may read.
+READER_COLUMNS_SQL = (
+    "SELECT c.relname, a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN "
+    "('r', 'p', 'v', 'm', 'f') AND a.attnum > 0 AND NOT a.attisdropped")
+#: What each view reads: ``view, relation, column``. The column is empty for a whole row
+#: (``to_jsonb(t)``), which ``pg_depend`` does not tell apart, so the rule itself is searched for it.
+READER_VIEWS_SQL = (
+    "WITH src AS (SELECT v.relname AS view, t.oid AS rel, t.relname AS name, d.refobjsubid AS col, "
+    "r.ev_action::text ~ ':varattno 0 ' AS whole FROM pg_rewrite r JOIN pg_class v ON v.oid = "
+    "r.ev_class AND v.relkind IN ('v', 'm') JOIN pg_namespace n ON n.oid = v.relnamespace AND "
+    "n.nspname = 'public' JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid "
+    "AND d.refclassid = 'pg_class'::regclass AND d.refobjid <> v.oid JOIN pg_class t ON t.oid = "
+    "d.refobjid) SELECT s.view, s.name, a.attname FROM src s JOIN pg_attribute a ON a.attrelid = s.rel "
+    "AND a.attnum = s.col AND a.attnum > 0 UNION SELECT view, name, '' FROM src WHERE whole")
 
 
 def is_secret(table: str, column: str) -> bool:
     if (table, column) in SECRET_COLUMNS:
         return True
+    if (table, column) in NOT_SECRET:
+        return False
     return bool(SECRET_COLUMN_RE.search(column)) and not re.search(r"_ids?$", column)
+
+
+def exposing_views(columns: list[tuple[str, str]], sources: list[tuple[str, str, str]]) -> list[str]:
+    """The views that read a secret, directly or through another view.
+
+    A view reads with its owner's rights, not the reader's, so it would hand over under any
+    name what the table refuses. ``sources`` is ``READER_VIEWS_SQL``."""
+    holders = {t for t, c in columns if is_secret(t, c)}
+    exposing = {view for view, relation, column in sources
+                if (is_secret(relation, column) if column else relation in holders)}
+    while more := {v for v, relation, _ in sources if relation in exposing} - exposing:
+        exposing |= more
+    return sorted(exposing)
 
 
 def _ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def reader_role_sql(role: str, database: str, columns: list[tuple[str, str]]) -> str:
+def reader_role_sql(role: str, database: str, columns: list[tuple[str, str]],
+                    views: list[str] | None = None) -> str:
     """Grants for a role that reads everything but secrets, as the database owner.
 
-    ``columns`` is every ``(table, column)`` of the schema, read from
-    ``pg_attribute`` — not ``information_schema``, which lists only what the
-    connected role may read. A table with a secret column is granted column by
-    column, so ``SELECT *`` on it fails rather than leaking.
+    ``columns`` is every ``(table, column)`` of the schema (``READER_COLUMNS_SQL``). A table
+    with a secret column is granted column by column, so ``SELECT *`` on it fails rather than
+    leaking. ``views`` are those of ``exposing_views``, not granted at all.
 
     Sequences are readable (``SELECT``, not ``USAGE``): a wizard leaves no rows,
     so its id sequence is the only trace that anyone ever opened it."""
@@ -268,6 +324,9 @@ def reader_role_sql(role: str, database: str, columns: list[tuple[str, str]]) ->
     by_table: dict[str, list[str]] = {}
     for table, column in columns:
         by_table.setdefault(table, []).append(column)
+    for view in views or []:
+        by_table.pop(view, None)
+        lines.append(f"REVOKE SELECT ON public.{_ident(view)} FROM {r};")
     for table in sorted(by_table):
         cols = by_table[table]
         hidden = [c for c in cols if is_secret(table, c)]

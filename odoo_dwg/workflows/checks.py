@@ -131,13 +131,15 @@ def _run_audit(database: str, host: str, port: int, user: str,
                catalogue: audit.Catalogue) -> list[audit.Result]:
     results: list[audit.Result] = []
     duplicates: set[int] = set()
+    candidates: list[audit.Candidate] = []
     for check in audit.CHECKS:
         if not audit.applies(check, catalogue):
             results.append(audit.Result(check, audit.NOT_APPLICABLE))
             continue
         rows = _audit_query(audit.QUERIES[check], database, host, port, user)
         if rows is not None and check == "required-empty":
-            counts = audit.required_counts_sql(audit.parse_candidates(rows))
+            candidates = audit.parse_candidates(rows)
+            counts = audit.required_counts_sql(candidates)
             rows = [] if counts is None else _audit_query(counts, database, host, port, user)
         if rows is None:
             results.append(audit.Result(check, audit.UNREADABLE))
@@ -155,7 +157,7 @@ def _run_audit(database: str, host: str, port: int, user: str,
             case "constraints-missing":
                 results.append(audit.constraints_result(rows))
             case "required-empty":
-                results.append(audit.required_result(rows))
+                results.append(audit.required_result(rows, candidates))
             case "statement-lines-reconciled":
                 results.append(audit.stale_reconciled_result(rows))
             case _:
@@ -171,7 +173,12 @@ def _print_audit_result(result: audit.Result) -> None:
             print(level_text("INFO", tf("{}: not applicable to this database.", title)))
             return
         case audit.UNREADABLE:
-            print(level_text("ERROR", tf("{}: could not be read.", title)))
+            if not result.detail:
+                print(level_text("ERROR", tf("{}: could not be read.", title)))
+                return
+            print(level_text("WARN", tf("{}: could not be read whole.", title)))
+            for line in (*result.examples, result.detail):
+                print(f"    {line}")
             return
         case audit.CLEAN:
             print(level_text("OK", tf("{}: none.", title)))

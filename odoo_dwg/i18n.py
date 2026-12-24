@@ -786,6 +786,8 @@ _ES: dict[str, str] = {
     "version keeps them; the values are in table {}. Drop it afterwards: it holds secrets.":
         "Estos valores de producción ya no tienen sitio en esta base de datos. Ponlos a mano donde los "
         "guarde esta versión; los valores están en la tabla {}. Bórrala después: contiene secretos.",
+    "Views that read a hidden column, hidden whole: {}":
+        "Vistas que leen una columna oculta, ocultas enteras: {}",
     "No neutralisation is recorded in {}.": "No hay ninguna neutralización anotada en {}.",
     "Nothing in {} can act on the outside.": "Nada en {} puede actuar hacia fuera.",
     "{} can still act on the outside:": "{} todavía puede actuar hacia fuera:",
@@ -1032,6 +1034,7 @@ _ES: dict[str, str] = {
         'Comprobar en una base de datos lo que rompe o distorsiona una migración. Solo lee.',
     '{}: not applicable to this database.': '{}: no aplica a esta base de datos.',
     '{}: could not be read.': '{}: no se pudo leer.',
+    '{}: could not be read whole.': '{}: no se pudo leer entero.',
     '{}: none.': '{}: sin hallazgos.',
     '... and {} more': '... y {} más',
     'Cannot read the database {}.': 'No se puede leer la base de datos {}.',

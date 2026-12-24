@@ -336,12 +336,22 @@ def main() -> int:
                   and cluster.sql("SELECT 1", "ACME_cut").returncode != 0, run.stderr)
 
             # --- the reader role, run ----------------------------------------------------
-            columns = [(t, c) for t, c in (line.split("\t") for line in cluster.value(
-                "SELECT c.relname, a.attname FROM pg_attribute a JOIN pg_class c ON "
-                "c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE "
-                "n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0 AND NOT "
-                "a.attisdropped", "ACME_original").splitlines())]
-            grants = intake.reader_role_sql("acme_reader", "ACME_original", columns)
+            # Views read with their owner's rights: each of these hands over the password.
+            cluster.value("""
+                CREATE TABLE res_users_apikeys (id serial, name varchar, index varchar(8), key varchar);
+                CREATE VIEW v_renamed AS SELECT id, password AS note FROM res_users;
+                CREATE VIEW v_nested AS SELECT upper(note) AS n FROM v_renamed;
+                CREATE VIEW v_row AS SELECT u.id, to_jsonb(u) AS all_of_it FROM res_users u;
+                CREATE MATERIALIZED VIEW v_stored AS SELECT password AS note FROM res_users;
+                CREATE VIEW v_logins AS SELECT id, login FROM res_users;
+                SELECT 1""", "ACME_original")
+            columns, sources = ([tuple(line.split("\t")) for line in
+                                 cluster.value(sql, "ACME_original").splitlines()]
+                                for sql in (intake.READER_COLUMNS_SQL, intake.READER_VIEWS_SQL))
+            views = intake.exposing_views(columns, sources)
+            check("every view that reads a secret is found, and no other",
+                  views == ["v_nested", "v_renamed", "v_row", "v_stored"], views)
+            grants = intake.reader_role_sql("acme_reader", "ACME_original", columns, views)
             home = root / "home"
             home.mkdir()
             fake = root / "fakebin"
@@ -372,6 +382,16 @@ def main() -> int:
             check("it cannot read a password or a system parameter's value",
                   "permission denied" in reader("SELECT password FROM res_users").stderr
                   and "permission denied" in reader("SELECT value FROM ir_config_parameter").stderr)
+            check("nor an API key, nor a password through a view", all(
+                "permission denied" in reader(sql).stderr for sql in (
+                    "SELECT key FROM res_users_apikeys", "SELECT index FROM res_users_apikeys",
+                    *(f"SELECT * FROM {view}" for view in views))))
+            check("a view that reads no secret is still readable",
+                  reader("SELECT count(*) FROM v_logins").returncode == 0,
+                  reader("SELECT count(*) FROM v_logins").stderr)
+            check("in another database it reads nothing",
+                  "permission denied" in cluster.sql(
+                      "SET ROLE acme_reader; SELECT * FROM res_partner", "ACME_errors").stderr)
             check("it cannot write, even with read-only switched off",
                   "permission denied" in reader(
                       "SET default_transaction_read_only = off; BEGIN READ WRITE; "

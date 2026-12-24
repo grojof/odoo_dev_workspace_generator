@@ -92,6 +92,9 @@ Fields empty on active records, or on a table without an `active` column, SHALL 
 only on archived records SHALL be information. Every identifier in the counting query SHALL be validated
 and quoted.
 
+A column the connected role may not read, as the read-only role of a client copy may not read a secret, SHALL be
+named and left out of the count. The check SHALL then not be reported as clean.
+
 #### Scenario: A certificate without its file
 
 - **WHEN** a required binary field of a regular model has no attachment for one record
@@ -101,6 +104,12 @@ and quoted.
 
 - **WHEN** a required field is NULL only on records whose `active` is false
 - **THEN** it is reported as information, and does not raise the exit code
+
+#### Scenario: A secret, read with the role of a client copy
+
+- **WHEN** the audit runs as that role and a required field it may not read can hold no value
+- **THEN** the other required fields are counted, that one is named as not checked, and with nothing else found the
+  exit code is 2
 
 ### Requirement: Statement lines stored as reconciled with a suspense line are found
 
