@@ -160,6 +160,7 @@ _ES: dict[str, str] = {
         "Todavía no hay ninguna ejecución registrada en {} — el driver escribe una línea por evento según avanza.",
     "Step {} failed": "El paso {} falló",
     "exit {} — see {}": "salida {} — ver {}",
+    "The run stopped outside any step": "La pasada se detuvo fuera de un paso",
     "Step {} never finished": "El paso {} nunca terminó",
     "started {} and recorded no outcome": "empezó {} y no registró resultado",
     "Step {} passed with {} error line(s)": "El paso {} pasó con {} línea(s) de error",

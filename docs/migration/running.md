@@ -137,8 +137,8 @@ Besides each step's `logs/<version>.log`, the driver appends one line per event 
 2026-09-20T11:49:00+02:00	a1b2c3d4e5f6	14.0	fail	1
 ```
 
-The columns are *when*, *which run* (the source dump's hash, so several runs can share the file), *which
-step*, *what happened* and a detail:
+The columns are *when*, *which run* (the source dump's hash: a run that resumes another has the same, and starts at
+its own `run-start`), *which step* (`-` when none was running), *what happened* and a detail:
 
 | Event | Detail |
 |---|---|
@@ -146,12 +146,12 @@ step*, *what happened* and a detail:
 | `restore` | what was restored: `00_source`, or the checkpoint a re-run resumes from |
 | `neutralised` | the step after which the database was neutralised again |
 | `start`, `ok`, `skip` | — |
-| `fail` | the step's exit code |
+| `fail` | Odoo's exit code, or what stopped the run: a hook, a repair, a checkpoint |
 | `hook-pre`, `hook-post` | the hook file that ran |
 | `repair` | which repair ran after the step |
 
-It is **appended and never rewritten**, so a run you interrupt still leaves a readable record, and it
-accumulates across runs: the file is the history of every attempt on this chain.
+It is **appended and never rewritten**, so a run you interrupt still leaves a readable record: its step is a
+`fail`, unless the machine itself went down. It accumulates across runs: the file is the history of every attempt on this chain.
 
 Two things it is for. You can follow a run live:
 
@@ -797,4 +797,5 @@ window**, and only for that step's process:
 - `reject` pypi.org ×3 (rule `00-odwg-003-reject-odoo-external`)
 ```
 
-A step marked *skip* is shown as having run nothing that time, so its silence is not read as a clean run.
+A step marked *skip* ran nothing that time, because an earlier run had finished it. What is shown for it, its errors
+under *Still open* included, is from the run that carried it out, and the report says when that was.

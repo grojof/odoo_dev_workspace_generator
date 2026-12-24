@@ -50,6 +50,10 @@ def parse_steps(text: str) -> list[Event]:
     return events
 
 
+#: The checkpoint of the source dump, which the driver records like a step when it fails.
+SOURCE_RESTORE = "00_source"
+
+
 @dataclass
 class StepRun:
     """One step of one run: when it ran, how it ended, and its window."""
@@ -75,6 +79,8 @@ class Run:
     chain: str = ""
     started: str = ""
     outcome: str = "unfinished"
+    #: Why it stopped when no step was running: between two of them, or before the first.
+    stopped: str = ""
     steps: list[StepRun] = field(default_factory=list)
     restored: list[str] = field(default_factory=list)
 
@@ -85,7 +91,8 @@ class Run:
 def runs(events: list[Event]) -> list[Run]:
     """Group events into runs, oldest first.
 
-    A run is opened by its ``run-start``. Events carrying a run id that has not
+    Each ``run-start`` opens a run, also with an id already seen: the id is the source dump's,
+    so the run that resumes a failed one has the same. Events carrying a run id that has not
     been opened still get one, so a file whose first lines were lost — or one
     written by a driver older than the step log — is read rather than dropped.
     """
@@ -101,10 +108,11 @@ def runs(events: list[Event]) -> list[Run]:
         return run
 
     for event in events:
-        run = ensure(event)
         if event.event == "run-start":
-            run.chain, run.started = event.detail, event.when
+            by_id.pop(event.run, None)
+            ensure(event).chain = event.detail
             continue
+        run = ensure(event)
         if event.event == "run-ok":
             run.outcome = "ok"
             continue
@@ -112,6 +120,8 @@ def runs(events: list[Event]) -> list[Run]:
             run.restored.append(event.detail)
             continue
         if event.step == "-":
+            if event.event == "fail":
+                run.outcome, run.stopped = "fail", event.detail
             continue
         step = run.step(event.step)
         if step is None:
@@ -128,6 +138,18 @@ def runs(events: list[Event]) -> list[Run]:
             step.started = step.started or event.when
             step.ended, step.outcome = event.when, "skip"
     return ordered
+
+
+def performed(history: list[Run], version: str) -> StepRun | None:
+    """The step as the run that carried it out recorded it. The latest run skips a step that
+    already has a checkpoint; what its log said belongs to the earlier run that wrote it."""
+    if not history:
+        return None
+    for run in reversed(history):
+        step = run.step(version) if run.run == history[-1].run else None
+        if step is not None and step.outcome != "skip":
+            return step
+    return None
 
 
 def _elapsed(start: str, end: str) -> str:
@@ -166,7 +188,9 @@ def live_view(run: Run | None, chain: list[str], now: str) -> list[LiveStep]:
     a chain is.
     """
     rows: list[LiveStep] = []
-    for version in chain:
+    # The client-modules stage runs after the chain's last version, when there is one.
+    after = [step.version for step in run.steps if step.version not in chain] if run else []
+    for version in chain + [v for v in after if v != SOURCE_RESTORE]:
         step = run.step(version) if run else None
         if step is None:
             rows.append(LiveStep(version=version, state="pending"))

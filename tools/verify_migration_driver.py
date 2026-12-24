@@ -22,9 +22,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -607,6 +609,69 @@ def main() -> int:
             ),
             str([event[0] for event in events]),
         )
+
+    # Whatever stops the run is recorded, not only Odoo's own failure: without it the step
+    # read as running for ever.
+    def last_event(env: MigrationEnv) -> list[str]:
+        lines = (Path(env.logs_dir) / "steps.tsv").read_text(encoding="utf-8").splitlines()
+        return lines[-1].split("\t")[2:]
+
+    with tempfile.TemporaryDirectory(prefix="odwg-driver-") as tmp:
+        root = Path(tmp)
+        script, env = _build(root)
+        step = env.chain()[0]
+        hook = Path(env.hooks_dir) / f"{step}-pre.sql"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("SELECT 1;\n", encoding="utf-8")
+        psql = (root / "bin" / "psql").read_text(encoding="utf-8")
+        _stub(root / "bin" / "psql", f'[[ "$*" != *{hook.name}* ]] || exit 3\n' + psql.split("\n", 1)[1])
+        stopped = _run(root, script)
+        check("a hook that fails is recorded as the step's failure, with its reason",
+              stopped.returncode == 1 and last_event(env)[:2] == [step, "fail"]
+              and "hook" in last_event(env)[2], str(last_event(env)))
+        hook.unlink()
+        resumed = _run(root, script)
+        check("and the run that resumes it ends well", resumed.returncode == 0
+              and last_event(env)[1] == "run-ok", str(last_event(env)) + resumed.stderr[-300:])
+
+    with tempfile.TemporaryDirectory(prefix="odwg-driver-") as tmp:
+        root = Path(tmp)
+        script, env = _build(root, failing_pg_dump=True)
+        _run(root, script)
+        check("a checkpoint that fails before any step is recorded outside the steps",
+              last_event(env) == ["-", "fail", "checkpoint 00_source could not be written"],
+              str(last_event(env)))
+
+    with tempfile.TemporaryDirectory(prefix="odwg-driver-") as tmp:
+        root = Path(tmp)
+        script, env = _build(root)
+        _stub(root / "bin" / "createdb", "exit 4")
+        cut = _run(root, script)
+        check("a command that stops the script on its own is recorded with its code",
+              cut.returncode == 4 and last_event(env) == ["-", "fail", "4"],
+              f"{cut.returncode} {last_event(env)}")
+
+    # Ctrl-C reaches the whole foreground group; closing the terminal, or `kill`, the same way.
+    for number in (signal.SIGINT, signal.SIGTERM):
+        with tempfile.TemporaryDirectory(prefix="odwg-driver-") as tmp:
+            root = Path(tmp)
+            script, env = _build(root)
+            step = env.chain()[0]
+            _stub(env.venv_dir(step) / "bin" / "python",
+                  'if [ "${1:-}" = "-" ]; then cat >/dev/null; exit 0; fi\n'
+                  f'touch {root}/running; exec sleep 30')
+            driver = subprocess.Popen(
+                ["bash", str(script), "source.dump"], cwd=root, start_new_session=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "STATE": str(root / "ran")})
+            for _ in range(200):
+                if (root / "running").exists():
+                    break
+                time.sleep(0.05)
+            os.killpg(driver.pid, number)
+            code = driver.wait(timeout=20)
+            check(f"a run stopped by {number.name} records its step as failed",
+                  code != 0 and last_event(env) == [step, "fail", "interrupted"], f"{code} {last_event(env)}")
 
     # --- neutralisation: every database the driver leaves behind, and every start ---
     with tempfile.TemporaryDirectory(prefix="odwg-neutral-driver-") as tmp:

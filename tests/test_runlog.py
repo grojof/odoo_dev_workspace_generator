@@ -37,6 +37,48 @@ def test_runs_are_read_back_with_each_step_s_outcome_and_window():
     assert current.step("14.0").window == ("2026-09-20T12:10:00+02:00", "")
 
 
+def test_a_resumed_run_is_a_run_of_its_own_though_its_id_is_the_same():
+    """The id is the source dump's. Read as one run, the resumed one stayed failed for ever,
+    and its skips hid what the steps had logged."""
+    history = runlog.runs(runlog.parse_steps("\n".join([
+        "2026-09-20T11:00:00+02:00\ta1\t-\trun-start\t12.0 -> 14.0",
+        "2026-09-20T11:00:01+02:00\ta1\t13.0\tstart\t",
+        "2026-09-20T11:08:00+02:00\ta1\t13.0\tok\t",
+        "2026-09-20T11:08:01+02:00\ta1\t14.0\tstart\t",
+        "2026-09-20T11:09:00+02:00\ta1\t14.0\tfail\t14.0: the pre-step hook failed",
+        "2026-09-20T12:00:00+02:00\ta1\t-\trun-start\t12.0 -> 14.0",
+        "2026-09-20T12:00:01+02:00\ta1\t13.0\tskip\t",
+        "2026-09-20T12:00:02+02:00\ta1\t14.0\tstart\t",
+    ])))
+    assert [(r.outcome, r.started[11:16]) for r in history] == [("fail", "11:00"), ("unfinished", "12:00")]
+    rows = runlog.live_view(history[-1], ["13.0", "14.0"], "2026-09-20T12:01:02+02:00")
+    assert [(r.state, r.elapsed) for r in rows] == [("skip", "0s"), ("running", "1m 00s")]
+    ran = runlog.performed(history, "13.0")
+    assert ran.window == ("2026-09-20T11:00:01+02:00", "2026-09-20T11:08:00+02:00")
+    assert runlog.performed(history, "14.0").started == "2026-09-20T12:00:02+02:00"
+    assert runlog.performed(history, "15.0") is None and runlog.performed([], "13.0") is None
+
+
+def test_a_run_that_stops_outside_any_step_says_why():
+    history = runlog.runs(runlog.parse_steps("\n".join([
+        "2026-09-20T11:00:00+02:00\ta1\t-\trun-start\t12.0 -> 14.0",
+        "2026-09-20T11:00:05+02:00\ta1\t-\tfail\tcheckpoint 00_source could not be written",
+    ])))
+    assert (history[0].outcome, history[0].stopped) == ("fail", "checkpoint 00_source could not be written")
+    assert history[0].steps == []
+
+
+def test_the_live_view_shows_the_client_modules_stage_once_it_runs():
+    history = runlog.runs(runlog.parse_steps("\n".join([
+        "2026-09-20T11:00:00+02:00\ta1\t-\trun-start\t13.0 -> 14.0",
+        "2026-09-20T11:00:01+02:00\ta1\t14.0\tstart\t",
+        "2026-09-20T11:08:00+02:00\ta1\t14.0\tok\t",
+        "2026-09-20T11:08:01+02:00\ta1\t14.0-modules\tstart\t",
+    ])))
+    rows = runlog.live_view(history[-1], ["14.0"], "2026-09-20T11:09:01+02:00")
+    assert runlog.current_step(rows) == "14.0-modules"
+
+
 def test_a_half_written_line_is_skipped_rather_than_guessed_at():
     """The file is appended to by a shell script that may be killed mid-write."""
     events = runlog.parse_steps(STEPS + "\n2026-09-20T12:11:00+02:00\tc3d4")

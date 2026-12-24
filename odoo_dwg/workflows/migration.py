@@ -485,24 +485,29 @@ def _existing_dirs(parent: Path):
         return []
 
 
+def _why(env: MigrationEnv, step) -> str:
+    """Odoo's exit code sends you to its log; anything else that stopped the step says it."""
+    log = str(env.logs_dir / f"{step.version}.log")
+    return tf("exit {} — see {}", step.code or "?", log) if not step.code or step.code.isdigit() else step.code
+
+
 def _open_items(env: MigrationEnv, latest, logs: dict) -> list[tuple[str, str]]:
     """What the run left unresolved. This is the section the report exists for:
     a step that did not finish, and a step that passed while its log holds an
     error — success and a clean log are not the same thing."""
     items: list[tuple[str, str]] = []
+    if latest.stopped:
+        items.append((t("The run stopped outside any step"), latest.stopped))
     for step in latest.steps:
         if step.outcome == "fail":
-            items.append((
-                tf("Step {} failed", step.version),
-                tf("exit {} — see {}", step.code or "?", str(env.logs_dir / f"{step.version}.log")),
-            ))
+            items.append((tf("Step {} failed", step.version), _why(env, step)))
         elif step.outcome == "unfinished":
             items.append((
                 tf("Step {} never finished", step.version),
                 tf("started {} and recorded no outcome", step.started or "?"),
             ))
         errors = [entry for entry in logs.get(step.version, []) if entry.level in ("ERROR", "CRITICAL")]
-        if errors and step.outcome == "ok":
+        if errors and step.outcome in ("ok", "skip"):
             items.append((
                 tf("Step {} passed with {} error line(s)", step.version, len(errors)),
                 tf("first: {}", errors[0].first[:120]),
@@ -524,27 +529,31 @@ def build_report(env: MigrationEnv, text: str) -> tuple[str, list]:
     """
     history = runlog.runs(runlog.parse_steps(text))
     latest = history[-1]
+    # A step the latest run skipped is read as the run that carried it out left it: after a
+    # resume, that is most of the chain, and its errors are as open as they were.
+    performed = {step.version: ran for step in latest.steps
+                 if (ran := runlog.performed(history, step.version)) is not None}
     # Windowed to the step's own run: the log file is appended to across runs,
     # so a step re-run after a failure carries every earlier attempt with it.
     logs = {
-        step.version: runlog.summarise_log(
-            _read_text(env.logs_dir / f"{step.version}.log") or "", window=step.window
+        version: runlog.summarise_log(
+            _read_text(env.logs_dir / f"{version}.log") or "", window=ran.window
         )
-        for step in latest.steps
+        for version, ran in performed.items()
     }
     # The firewall's answers, asked for by the step's own window rather than
     # estimated. `odoo-bin` only: what the *migration* reached for, not what the
     # host did while it ran.
     decisions = {}
-    for step in latest.steps:
-        since, until = step.window
+    for version, ran in performed.items():
+        since, until = ran.window
         journal = journal_since(egress.OPENSNITCH_JOURNAL_TAG, since, until) if since else ""
         answers = runlog.summarise_decisions(journal, process="odoo-bin")
         if answers:
-            decisions[step.version] = answers
+            decisions[version] = answers
     open_items = _open_items(env, latest, logs)
     return (
-        templates.render_migration_report(env, history, logs, decisions, open_items),
+        templates.render_migration_report(env, history, logs, decisions, open_items, performed),
         open_items,
     )
 
@@ -621,8 +630,10 @@ def _watch_run() -> None:
             ))
 
             if current:
+                step = latest.step(current) if latest else None
                 entries = runlog.summarise_log(
-                    _read_text(env.logs_dir / f"{current}.log") or ""
+                    _read_text(env.logs_dir / f"{current}.log") or "",
+                    window=(step.started if step else "", ""),
                 )[:_WATCH_LINES]
                 print(title(tf("{} — worth reading so far", current)))
                 if entries:
@@ -633,7 +644,6 @@ def _watch_run() -> None:
                 else:
                     print(t("  nothing above INFO yet"))
 
-                step = latest.step(current) if latest else None
                 journal = journal_since(
                     egress.OPENSNITCH_JOURNAL_TAG, step.started if step else ""
                 )

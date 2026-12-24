@@ -395,7 +395,7 @@ def test_a_database_an_earlier_carry_changed_is_restored_first():
 
 def test_stage_failures_are_recorded_as_failures():
     stage = _driver().split("# --- stage: the client's modules", 1)[1]
-    assert 'modules_fail() { mark "18.0-modules" fail "$1"; die "18.0-modules: $2"; }' in stage
+    assert 'modules_fail() { mark "18.0-modules" fail "$1: $2"; die "18.0-modules: $2"; }' in stage
     for failure in ("|| modules_fail hook", "|| modules_fail rename", "|| modules_fail uninstall",
                     '|| modules_fail "$code"'):
         assert failure in stage, failure
