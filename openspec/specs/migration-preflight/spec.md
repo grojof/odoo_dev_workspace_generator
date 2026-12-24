@@ -44,6 +44,10 @@ renames and merges it declares (`openupgrade_scripts/apriori.py` from 14.0,
 `odoo/addons/openupgrade_records/lib/apriori.py` in a ≤ 13 fork), and SHALL treat a module whose declared successor resolves in that step's
 sources as covered.
 
+A module resolves in the first directory of its name, where Odoo stops looking. When that manifest says
+`installable: False`, the module SHALL count as resolving nowhere, and the report SHALL name the directory:
+Odoo skips it with a warning, ends the step well, and never runs its migration scripts.
+
 A module that resolves nowhere and that OpenUpgrade does not account for SHALL be classified by its recorded
 author:
 
@@ -55,6 +59,11 @@ author:
 
 The interactive preflight and the checks embedded in the migration driver SHALL apply the same
 classification, so that the two cannot disagree about whether a chain can run.
+
+#### Scenario: A module nobody has ported, left in the repository
+
+- **WHEN** an installed OCA module is in a step's sources with `installable: False`
+- **THEN** it is reported as blocking, with its directory and the reason, before any step runs
 
 #### Scenario: A step whose sources are not on disk is named as such
 

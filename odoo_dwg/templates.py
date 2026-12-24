@@ -910,6 +910,62 @@ def _render_step_preconditions(env: MigrationEnv, version: str) -> str:
     return "".join(lines)
 
 
+#: Where a step loads a module from, in the scripts the driver embeds. ``sources`` is the step's path.
+_MODULE_LOOKUP = [
+    "def manifest_of(path):",
+    "    # Parsed and never executed.",
+    '    for manifest in ("__manifest__.py", "__openerp__.py"):',
+    "        try:",
+    '            with open(os.path.join(path, manifest), encoding="utf-8") as handle:',
+    "                data = ast.literal_eval(handle.read())",
+    "        except (OSError, ValueError, SyntaxError, TypeError):",
+    "            continue",
+    "        return data if isinstance(data, dict) else {}",
+    "    return {}",
+    "",
+    "def directory(name):",
+    "    # The first on the path, which is where Odoo stops looking.",
+    "    for src in sources:",
+    "        if os.path.isdir(os.path.join(src, name)):",
+    "            return os.path.join(src, name)",
+    "    return None",
+    "",
+    "def where(name):",
+    "    # Odoo skips a module marked `installable: False` and ends the step well,",
+    "    # its migration scripts never run: for this step it is not there.",
+    "    path = directory(name)",
+    '    return path if path and manifest_of(path).get("installable", True) else None',
+    "",
+]
+
+
+def _render_skipped_modules_check(env: MigrationEnv, version: str) -> str:
+    """After a step Odoo ended well: no module it could load may be left "to upgrade".
+
+    Odoo skips a module with a dependency missing with a warning in its log, and exit
+    code 0. Its migration scripts did not run, and the next step's would run on data they
+    do not expect. A module with no code to load at this step is another matter: the
+    coverage named it before the step, and the operator decided on it."""
+    q = shlex.quote
+    sources = " ".join(q(str(path)) for path in env.coverage_dirs(version))
+    return (
+        "  # Modules Odoo skipped, though it ended well and could load them.\n"
+        '  pending=$(psql -X -d "$DB" -tAc "SELECT name FROM ir_module_module '
+        "WHERE state = 'to upgrade' ORDER BY name\") \\\n"
+        f'    || die "{version}: could not read the state of the modules"\n'
+        f"  skipped=$(ODWG_PENDING=\"$pending\" python3 - {sources} <<'PYSKIP'\n"
+        + "\n".join(["import ast, os, sys", "sources = sys.argv[1:]", *_MODULE_LOOKUP,
+                     'print(" ".join(n for n in os.environ["ODWG_PENDING"].split() if where(n)))'])
+        + "\nPYSKIP\n"
+        f'  ) || die "{version}: could not look for the modules Odoo skipped"\n'
+        '  if [ -n "$skipped" ]; then\n'
+        f'    mark "{version}" fail "modules not upgraded: $skipped"\n'
+        f'    die "{version}: Odoo ended without upgrading $skipped — its warnings on them are in '
+        f'{env.logs_dir}/{version}.log"\n'
+        "  fi\n"
+    )
+
+
 def _native_step_command(env: MigrationEnv, version: str) -> str:
     """The command that upgrades the working database to one version.
 
@@ -1917,29 +1973,15 @@ def _render_coverage_helper() -> str:
             "        if isinstance(value, dict):",
             "            renames.update({str(k): str(v) for k, v in value.items()",
             "                            if isinstance(v, str)})",
+            *_MODULE_LOOKUP,
             "def resolves(name):",
-            "    return any(os.path.isdir(os.path.join(src, name)) for src in sources)",
-            "",
-            "def where(name):",
-            "    for src in sources:",
-            "        if os.path.isdir(os.path.join(src, name)):",
-            "            return os.path.join(src, name)",
-            "    return None",
+            "    return where(name) is not None",
             "",
             "def depends_of(path):",
-            "    # One key of a manifest, parsed and never executed. A module that",
-            "    # resolves but names a dependency that does not is refused by Odoo",
-            "    # at load time — after the chain has already run this far.",
-            "    for manifest in (\"__manifest__.py\", \"__openerp__.py\"):",
-            "        try:",
-            "            with open(os.path.join(path, manifest), encoding=\"utf-8\") as handle:",
-            "                data = ast.literal_eval(handle.read())",
-            "        except (OSError, ValueError, SyntaxError, TypeError):",
-            "            continue",
-            "        if isinstance(data, dict) and isinstance(data.get(\"depends\"), list):",
-            "            return [d for d in data[\"depends\"] if isinstance(d, str)]",
-            "        return []",
-            "    return []",
+            "    # A module that resolves but names a dependency that does not is refused",
+            "    # by Odoo at load time — after the chain has already run this far.",
+            "    depends = manifest_of(path).get(\"depends\")",
+            "    return [d for d in depends if isinstance(d, str)] if isinstance(depends, list) else []",
             "",
             "# Nothing to resolve against: report that, rather than calling every",
             "# module missing — including `base`, which cannot be dropped.",
@@ -2001,6 +2043,9 @@ def _render_coverage_helper() -> str:
             '    print("[coverage] %s needs %s for %s, which resolves nowhere"',
             '          % (name, ", ".join(absent), version), file=sys.stderr)',
             "for name in blocking:",
+            "    if directory(name):",
+            '        print("[coverage] %s is in %s, marked installable: False: Odoo skips it"',
+            "              % (name, directory(name)), file=sys.stderr)",
             '    print("[coverage] %s missing for %s — place it in %s" % (name, version, customdir),',
             "          file=sys.stderr)",
             "# stdout carries the list forward; every diagnostic goes to stderr.",
@@ -2255,7 +2300,7 @@ else
     die "step {version} failed — see {env.logs_dir}/{version}.log"
   fi
   step_hook "{version}" post
-{_render_source_taxes_repair(env, version)}{_render_group_tax_accounts_repair(env, version)}{_render_step_repair(env, version)}{_render_declarations_repair(env, version)}{_render_grouped_items_repair(env, version)}{_render_payments_repair(env, version)}{_render_valuation_alignment(env, version)}{_render_tax_grids_refresh(env, version)}{_render_source_config_restore(env, version)}{_render_menu_refs_restore(env, version)}{_render_saved_paths_rewrite(env, version)}{_render_module_states_repair(env, version)}  neutralise "{version}"
+{_render_skipped_modules_check(env, version)}{_render_source_taxes_repair(env, version)}{_render_group_tax_accounts_repair(env, version)}{_render_step_repair(env, version)}{_render_declarations_repair(env, version)}{_render_grouped_items_repair(env, version)}{_render_payments_repair(env, version)}{_render_valuation_alignment(env, version)}{_render_tax_grids_refresh(env, version)}{_render_source_config_restore(env, version)}{_render_menu_refs_restore(env, version)}{_render_saved_paths_rewrite(env, version)}{_render_module_states_repair(env, version)}  neutralise "{version}"
   checkpoint "{version}"
   mark "{version}" ok
 fi"""

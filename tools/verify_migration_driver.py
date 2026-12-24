@@ -91,6 +91,8 @@ def _build(
           f'elif [[ "$*" == *base* && "$*" == *latest_version* ]]; then echo {source}.1.0; '
           # The statement lines stored as reconciled after the 14.0 step: none, unless asked.
           f'elif [[ "$*" == *suspense_account_id* ]]; then echo "${{ODWG_STALE:-0}}"; '
+          # The modules a step left half-upgraded: none, unless asked.
+          f'elif [[ "$*" == *"= \'to upgrade\'"* ]]; then cat {root}/pending 2>/dev/null || true; '
           f'else {listing}; fi')
     for name in ("pg_restore", "dropdb", "createdb", "uv"):
         _stub(stubs / name, "exit 0")
@@ -430,6 +432,7 @@ def main() -> int:
         _stub(
             Path(root) / "bin" / "psql",
             f'if [[ "$*" == *base* && "$*" == *latest_version* ]]; then echo {SOURCE}.1.0; '
+            'elif [[ "$*" == *"= \'to upgrade\'"* ]]; then :; '
             'else printf "base\\tOdoo S.A.\\n"; '
             # `if`, not `&&`: a trailing test that fails becomes this stub's exit
             # status, and the host preflight reads that as "PostgreSQL not
@@ -459,6 +462,53 @@ def main() -> int:
             supplied.stdout + supplied.stderr,
         )
         assert last  # the chain reached its end
+
+    # A module whose directory is there, marked `installable: False` as OCA leaves one nobody
+    # has ported: Odoo skips it with a warning and ends the step well, its scripts never run.
+    with tempfile.TemporaryDirectory(prefix="odwg-driver-") as tmp:
+        root = Path(tmp)
+        script, env = _build(root, absorbed=("acme_unported", "acme_unported"))
+        first, last = env.chain()[0], env.chain()[-1]
+        for version, installable in ((first, True), (last, False)):
+            module = Path(env.addons_custom_dir(version)) / "acme_unported"
+            module.mkdir(parents=True, exist_ok=True)
+            (module / "__manifest__.py").write_text(
+                f"{{'name': 'x', 'installable': {installable}}}", encoding="utf-8")
+        unported = _run(root, script)
+        check(
+            "a module marked not installable stops the run before any step, saying why",
+            unported.returncode != 0 and f"acme_unported missing for {last}" in unported.stderr
+            and "marked installable: False" in unported.stderr
+            and "[step] upgrading to" not in unported.stdout,
+            unported.stdout + unported.stderr,
+        )
+        env.decisions_file.write_text(decisions_to_json([ModuleDecision(
+            "acme_unported", "dropped", SOURCE, TARGET, "nobody ported it")]), encoding="utf-8")
+        (root / "pending").write_text("acme_unported\nacme_gone\n", encoding="utf-8")
+        for version in env.chain():
+            (Path(env.addons_custom_dir(version)) / "acme_unported" / "__manifest__.py").write_text(
+                "{'name': 'x', 'installable': False}", encoding="utf-8")
+        decided = _run(root, script)
+        check(
+            "once decided it does not, and a step that leaves it pending goes on",
+            decided.returncode == 0 and "[done]" in decided.stdout, decided.stdout + decided.stderr,
+        )
+
+    # Odoo ends a step well and leaves "to upgrade" a module it could load.
+    with tempfile.TemporaryDirectory(prefix="odwg-driver-") as tmp:
+        root = Path(tmp)
+        script, env = _build(root)
+        first = env.chain()[0]
+        for name in ("acme_skipped", "acme_other"):
+            (Path(env.addons_custom_dir(first)) / name).mkdir(parents=True, exist_ok=True)
+        (root / "pending").write_text("acme_gone\nacme_other\nacme_skipped\n", encoding="utf-8")
+        skipped = _run(root, script)
+        check(
+            "a step that leaves modules it could load to upgrade fails, naming them",
+            skipped.returncode != 0 and "without upgrading acme_other acme_skipped" in skipped.stderr
+            and f"[checkpoint] {first}" not in skipped.stdout,
+            skipped.stdout + skipped.stderr,
+        )
 
     # A module that resolves but whose manifest names something that does not.
     # Odoo refuses to upgrade it at load time, so coverage saying "everything

@@ -60,6 +60,9 @@ class Coverage:
 
     # ``{version: [module]}`` — code the step needs and nobody provides.
     blocking: dict[str, list[str]] = field(default_factory=dict)
+    # ``{version: {module: directory}}`` — why a module above is missing though its
+    # directory is there: the manifest says ``installable: False``.
+    unported: dict[str, dict[str, str]] = field(default_factory=dict)
     # ``{version: [module]}`` — Odoo's own modules, dropped upstream, which the
     # upgrade removes by itself.
     warnings: dict[str, list[str]] = field(default_factory=dict)
@@ -248,6 +251,22 @@ def coverage_sources(env: MigrationEnv, version: str) -> list[Path]:
     return env.coverage_dirs(version)
 
 
+def _resolve(module: str, sources: list[Path], exists: Exists) -> tuple[Path | None, Path | None]:
+    """``(where a step loads the module from, where it is marked not installable)``.
+
+    Odoo takes the first directory of that name on its path and looks no further. When its
+    manifest says ``installable: False``, the way OCA leaves a module nobody has ported yet,
+    Odoo skips it with a warning and ends the step well: the module stays half-upgraded and
+    its migration scripts never run."""
+    found = next((src / module for src in sources if exists(src / module)), None)
+    if found is None:
+        return None, None
+    manifest = _manifest(found)
+    if manifest is not None and not manifest.get("installable", True):
+        return None, found
+    return found, None
+
+
 def gather_coverage(
     env: MigrationEnv,
     modules: list[str],
@@ -282,6 +301,7 @@ def gather_coverage(
             continue
         renames = read_apriori(apriori_path(env, version))
         blocking: list[str] = []
+        unported: dict[str, str] = {}
         warnings: list[str] = []
         decided: list[tuple[str, str, str]] = []
         stale: list[tuple[str, str, str]] = []
@@ -294,11 +314,9 @@ def gather_coverage(
             # decision was made about.
             name = carried[module]
             here.append(name)
-            found = next((src for src in sources if exists(src / name)), None)
+            found, skipped = _resolve(name, sources, exists)
             successor = renames.get(name)
-            resolved_successor = bool(
-                successor and any(exists(src / successor) for src in sources)
-            )
+            resolved_successor = bool(successor and _resolve(successor, sources, exists)[0])
             if successor:
                 # Declared is enough to carry it: the rename happens whether or
                 # not the successor is on disk for this step.
@@ -326,11 +344,13 @@ def gather_coverage(
             if found is None:
                 if resolved_successor:
                     continue
+                if skipped is not None:
+                    unported[module] = str(skipped)
                 if is_odoo_authored(authors.get(module)):
                     warnings.append(module)
                 else:
                     blocking.append(module)
-            elif found == sources[0]:
+            elif found.parent == sources[0]:
                 coverage.customs.add(module)
         # What the step installs by itself joins the list from the next step on,
         # checked like anything the operator installed.
@@ -360,6 +380,8 @@ def gather_coverage(
             coverage.unmet[version] = unmet
         if blocking:
             coverage.blocking[version] = blocking
+        if unported:
+            coverage.unported[version] = unported
         if warnings:
             coverage.warnings[version] = warnings
         if decided:
@@ -480,6 +502,12 @@ def preflight_rows(
         listing = ", ".join(missing_modules[:8]) + ("…" if len(missing_modules) > 8 else "")
         rows.append(("MISSING", tf("Coverage ({})", version),
                      tf("{} — place each module's {} branch in {}", listing, version, target)))
+
+    # The module is there and the row above says it is missing: this one says why.
+    for version, unported in sorted((coverage.unported if coverage else {}).items()):
+        for module, where in sorted(unported.items()):
+            rows.append(("INFO", tf("Not installable ({})", version),
+                         tf("{} — {} says installable: False, so Odoo skips it", module, where)))
 
     # A module that resolves but names a dependency that does not: Odoo refuses to
     # upgrade it, and the driver stops there. Computed all along and never shown,
@@ -742,13 +770,10 @@ def missing_dependencies(
     """
     missing: dict[str, list[str]] = {}
     for module in modules:
-        found = next((src for src in sources if exists(src / module)), None)
+        found, _skipped = _resolve(module, sources, exists)
         if found is None:
             continue
-        absent = [
-            dep for dep in manifest_depends(found / module)
-            if not any(exists(src / dep) for src in sources)
-        ]
+        absent = [dep for dep in manifest_depends(found) if _resolve(dep, sources, exists)[0] is None]
         if absent:
             missing[module] = sorted(absent)
     return missing

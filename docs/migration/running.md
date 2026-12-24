@@ -587,6 +587,10 @@ silently:
 ported it to 16.0 or 19.0)
 ```
 
+A step can also end well and leave behind a module it had the code for, because a dependency failed to load.
+Odoo only writes it in the log (`Some modules have inconsistent states`). The driver fails that step, names
+the modules and writes no checkpoint.
+
 **A decision is never believed over the sources.** It is applied only while the module still resolves
 nowhere and still has no successor that does; when either changes — OCA ports it, OpenUpgrade declares a
 successor — the preflight reports the decision as **stale** instead of applying it. A file that cannot be

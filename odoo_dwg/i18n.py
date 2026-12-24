@@ -295,6 +295,9 @@ _ES: dict[str, str] = {
     '{} installed': '{} instalados',
     "that step's sources are not on disk — generate the environment before reading coverage":
         'las fuentes de ese paso no están en disco — genera el entorno antes de leer la cobertura',
+    "Not installable ({})": "No instalable ({})",
+    "{} — {} says installable: False, so Odoo skips it":
+        "{} — {} dice installable: False, así que Odoo se lo salta",
     "{} — place each module's {} branch in {}": '{} — coloca la rama {} de cada módulo en {}',
     '{} — not in {} and not renamed; OpenUpgrade removes them':
         '{} — no están en {} ni renombrados; OpenUpgrade los elimina',
