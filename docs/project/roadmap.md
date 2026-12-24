@@ -310,6 +310,9 @@ items are host-dependent.
   repartition lines, and archives the tags nothing uses. On the first client's database, the VAT return
   boxes recomputed from the new grids matched the filed returns. The differences left were those its
   declarations dossier already attributes.
+  Later (change `set-tax-grids-as-odoo-posts`), measured on invoices Odoo itself posted, it took grids from
+  groups of taxes and gave them to unpaid invoices whose tax is due on payment. It now changes nothing on them,
+  on 17.0, 18.0 and 19.0.
 
   Then configuration the chain changes (change `restore-source-configuration`): return types
   OpenUpgrade 15.0 redirects, operation types 18.0 creates active, default locations it leaves empty on
