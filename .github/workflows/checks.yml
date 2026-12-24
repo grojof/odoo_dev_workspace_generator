@@ -1,0 +1,59 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: All checks
+    # The supported host: its Python is the tool's floor, and the image brings PostgreSQL 16.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the development tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -e ".[dev]" shellcheck-py
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Unit tests
+        run: python -m pytest -q
+      - name: Lint
+        run: ruff check .
+      - name: Command line
+        run: python -m odoo_dwg --help
+      - name: Specifications
+        run: npx --yes @fission-ai/openspec@2.4.2 validate --specs
+      # Every verifier but the ones that need the network, clones of Odoo or a host they may change.
+      - name: Generated scripts and SQL
+        run: |
+          verify() {
+            log="$RUNNER_TEMP/$(basename "$1").log"
+            if python "$1" > "$log" 2>&1; then
+              echo "ok      $1: $(tail -n 1 "$log")"
+            else
+              echo "::error::$1 failed"
+              cat "$log"
+              return 1
+            fi
+          }
+          export -f verify
+          ls /usr/lib/postgresql/*/bin/initdb
+          ls tools/verify_*.py \
+            | grep -vE 'support_matrix|odools_config|egress_pins|workspace_versions|neutralise_sources' \
+            | xargs -P 4 -I{} bash -c 'verify {}'
