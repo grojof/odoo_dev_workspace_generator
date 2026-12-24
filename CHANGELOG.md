@@ -43,6 +43,10 @@ All notable changes to this project are documented here. The format is based on
 - The driver no longer stops when the source dump grants rights to a role this host does not have.
 
 ### Security
+- **A 19.0 workspace no longer runs the scheduled jobs of other clients' databases.** From 19.0 on, Odoo runs the jobs
+  of every database its PostgreSQL role owns, opened or not: starting one workspace could send, sync or delete in the
+  19.0 copies of the others. Its `odoo.conf` now has them off, and says how to run those of one database. **In a
+  workspace you already have, use *Manage → Refresh generated files*.**
 - **Classifying a client's add-ons archive no longer runs what its repositories name.** Git obeys the configuration
   in the `.git` that comes in the archive, which can name programs: a filter, a monitor, a signature program or
   the command that reaches the remote. A prepared archive ran its own code as you, and could contact the client's

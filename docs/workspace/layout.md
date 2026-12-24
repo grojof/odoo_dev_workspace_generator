@@ -42,10 +42,16 @@ read-only repo cache** reused across workspaces, and one **per-client workspace*
 - **Venv ready marker**: `.venv/odoo<major>/.odwg-ready`, written once every install in that venv finished.
   A build is skipped on the marker, never on the directory, so an interrupted build is redone.
 - **Development posture in every generated `odoo.conf`**: `http_interface = 127.0.0.1` (the instance is not
-  reachable from outside the host), `workers = 0` and `max_cron_threads = 1` (threaded, so the debugger
-  attaches), `dev_mode = qweb,xml` (never `reload`, which would re-execute the process and detach the
+  reachable from outside the host), `workers = 0` (threaded, so the debugger attaches), `max_cron_threads = 1` up to
+  18.0 and `0` from 19.0 on (see below), `dev_mode = qweb,xml` (never `reload`, which would re-execute the process and detach the
   debugger), `admin_passwd = admin` (Odoo's database-manager password — a development default; change it
   before exposing the instance anywhere), and SMTP pointed at the local mail capture.
+
+**Scheduled jobs from 19.0 on.** Up to 18.0, a server started like this runs the scheduled jobs of the databases it
+has open. From 19.0 on it runs those of **every** database its PostgreSQL role owns
+([`cron_database_list`](https://github.com/odoo/odoo/blob/19.0/odoo/service/server.py)), including copies of other
+clients that nobody opened, so they are off. To test one, use *Run Manually* in *Settings > Technical > Scheduled
+Actions* (developer mode), or start the server for one database: `bash scripts/run-odoo19.sh -d <database> --max-cron-threads=1`.
 
 The clone command, `addons_path`, and `odoo.conf` keys follow the official Odoo documentation:
 
