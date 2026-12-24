@@ -542,6 +542,76 @@ def _ignored(path: str) -> bool:
     return path.endswith((".pyc", ".pyo")) or "/__pycache__/" in f"/{path}"
 
 
+#: What the build of Odoo's packages appends to ``odoo/release.py``: its date and, in the 16.0
+#: and later ones, the commit of each repository it was made from. Read in the packages of
+#: nightly.odoo.com for 12.0 and 14.0-19.0; the script that writes it is not published.
+_PACKAGE_STAMP = re.compile(r"\n*version \+= '-(\d{4})(\d\d)(\d\d)'(.*)\Z", re.S)
+
+#: Files the build of a Debian package rewrites without changing what they hold
+#: (``dh_strip_nondeterminism``), so their content is in no history.
+_REWRITTEN = (".png", ".zip", ".gz", ".jar")
+
+_ADDONS = ("addons/", "odoo/addons/")
+
+
+@dataclass(frozen=True)
+class Package:
+    """A core installed from one of Odoo's packages, as its ``odoo/release.py`` says."""
+
+    date: str
+    heads: dict[str, str]             # repository -> commit; {} up to 15.0
+    release: str                      # odoo/release.py as the repository has it
+
+
+def package_stamp(release: str) -> Package | None:
+    match = _PACKAGE_STAMP.search(release)
+    if match is None:
+        return None
+    return Package("-".join(match.group(1, 2, 3)),
+                   dict(re.findall(r"'([\w-]+)': '([0-9a-f]{40})'", match.group(4))),
+                   release[:match.start()] + "\n")
+
+
+def as_in_repository(client: dict[str, str], head: dict[str, str]) -> dict[str, str]:
+    """A package's paths, as the repository has them. The build moves every module of
+    ``addons/`` into ``odoo/addons/`` (``setup/package.py``, ``debian/rules``), beside the few
+    the repository keeps there. Compared as they are, no module matched, and the closest
+    commit was whichever had fewest files."""
+    if any(p.startswith("addons/") for p in client):
+        return client
+    kept = {p.split("/")[2] for p in head if p.startswith("odoo/addons/")}
+    return {p.removeprefix("odoo/") if p.startswith("odoo/addons/") and p.split("/")[2] not in kept
+            and p.count("/") > 2 else p: blob for p, blob in client.items()}
+
+
+def holds_framework(client: dict[str, str]) -> bool:
+    """Whether the archive has Odoo's own code (``odoo/models.py`` and the rest), or only add-ons."""
+    return any(not p.startswith(_ADDONS) for p in client if not _ignored(p))
+
+
+def comparable(tree: dict[str, str], client: dict[str, str]) -> dict[str, str]:
+    """The part of a commit's tree that the client's archive covers."""
+    if holds_framework(client):
+        return tree
+    return {p: blob for p, blob in tree.items() if p.startswith(_ADDONS)}
+
+
+def rewritten_by_the_build(client: dict[str, str], tree: dict[str, str]) -> tuple[str, ...]:
+    return tuple(sorted(p for p, blob in client.items()
+                        if p.endswith(_REWRITTEN) and tree.get(p, blob) != blob))
+
+
+def collapse_modules(paths: tuple[str, ...], tree: dict[str, str]) -> list[str]:
+    """Paths the commit does not have, a whole module it does not have as one (``addons/x/``)."""
+    known = {_module_dir(p) for p in tree}
+    return sorted({p if _module_dir(p) in known or not _module_dir(p) else _module_dir(p) for p in paths})
+
+
+def _module_dir(path: str) -> str:
+    match = re.match(r"((?:odoo/)?addons/[^/]+/)", path)
+    return match.group(1) if match else ""
+
+
 @dataclass(frozen=True)
 class CoreVerdict:
     flavour: str                      # "odoo" | "ocb" | "patched" | "unidentified"
