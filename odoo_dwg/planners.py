@@ -28,6 +28,7 @@ from .models import (
     WorkspaceConfig,
     interpreter_from_pyvenv,
     odoo_major,
+    python_tuple,
     setuptools_requirement,
 )
 
@@ -1006,6 +1007,23 @@ def _openupgradelib_update(env: MigrationEnv, version: str) -> list[Command]:
     ]
 
 
+def _pypdf2_with_pip(version: str, python: str, venv: Path, requirements: Path) -> list[Command]:
+    """``PyPDF2==1.26.0``, installed before the rest, by pip.
+
+    Every branch pins it for some Python below 3.12. It is only published as a pre-POSIX tar archive,
+    which uv refuses since 0.13 and, since 0.14, with no way out (astral-sh/uv#22955, #23375). pip reads
+    it, and uv keeps what it finds installed. pip reads the marker too, so each step gets Odoo's own pin."""
+    if python_tuple(python)[:2] >= (3, 12):
+        return []
+    interpreter = shlex.quote(str(venv / "bin" / "python"))
+    return [Command(
+        tf("Install PyPDF2 for Odoo {} with pip, because uv cannot read its package", version),
+        f"uv pip install --python {interpreter} pip && "
+        f"grep -i '^pypdf2==' {shlex.quote(str(requirements))} | "
+        f"{interpreter} -m pip install --disable-pip-version-check -r /dev/stdin",
+    )]
+
+
 def venv_commands(
     env: MigrationEnv, version: str, python: str, requirements: Path, openupgrade: bool = True
 ) -> list[Command]:
@@ -1032,6 +1050,7 @@ def venv_commands(
             f"uv venv --clear --no-project --python {shlex.quote(python)} "
             f"{shlex.quote(str(venv))}",
         ),
+        *_pypdf2_with_pip(version, python, venv, requirements),
         Command(
             tf("Install Odoo {} requirements", version),
             f"uv pip install --python {shlex.quote(str(venv))} "
