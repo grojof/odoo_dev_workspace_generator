@@ -19,6 +19,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from . import (
+    companycontacts,
     declarations,
     egress,
     facturae,
@@ -1456,6 +1457,34 @@ def payments_repaired_file(env: MigrationEnv) -> Path:
     return env.logs_dir / f"{env.target}-payments-repaired.tsv"
 
 
+def company_contacts_file(env: MigrationEnv) -> Path:
+    """Where the 15.0 step lists the contacts it made of no company."""
+    return env.logs_dir / f"{companycontacts.STEP}-company-contacts.tsv"
+
+
+def _render_company_contacts(env: MigrationEnv, version: str) -> str:
+    """Before the 15.0 step, after its pre hook: the contacts of a company, or of its warehouses, that
+    belong to another one, given to none (``odoo_dwg/companycontacts.py``)."""
+    if version != companycontacts.STEP or not companycontacts.applies(
+            odoo_major(env.source), odoo_major(env.target)):
+        return ""
+    listed = shlex.quote(str(company_contacts_file(env)))
+    return (
+        "  # Up to 12.0 a second company's own contact belongs to the first. OpenUpgrade 15.0 writes on\n"
+        "  # every warehouse, and Odoo then refuses an address of another company.\n"
+        "  if has_table stock_warehouse; then\n"
+        f"    psql -X -q -At -F $'\\t' -v ON_ERROR_STOP=1 -d \"$DB\" > {listed} <<'ODWG_CONTACTS' \\\n"
+        f"      || die \"{version}: sharing the contacts of the companies failed\"\n"
+        f"{companycontacts.share_sql()}ODWG_CONTACTS\n"
+        f"    if [ -s {listed} ]; then\n"
+        f'      echo "[repair] $(wc -l < {listed}) contact(s) of a company or its warehouses belonged to'
+        f' another company: now shared, listed in {listed}"\n'
+        f'      mark "{version}" repair company-contacts\n'
+        "    fi\n"
+        "  fi\n"
+    )
+
+
 def _render_facturae_rename(env: MigrationEnv, version: str) -> str:
     """Before the 18.0 step, after its pre hook: Facturae's administrative centres take 18.0's
     names (``odoo_dwg/facturae.py``), unless the OpenUpgrade checkout does it."""
@@ -2395,7 +2424,7 @@ else
   echo "[step] upgrading to {version} ({layout})"
   mark "{version}" start
 {_render_step_preconditions(env, version)}  step_hook "{version}" pre
-{_render_facturae_rename(env, version)}  code=0
+{_render_company_contacts(env, version)}{_render_facturae_rename(env, version)}  code=0
   {_native_step_command(env, version)} || code=$?
   # `|| code=$?`, not `if ! cmd; then code=$?`: inside the negation `$?` is the
   # status of *not having failed*, which is 0, so every failure was recorded as
