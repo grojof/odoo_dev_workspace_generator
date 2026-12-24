@@ -468,6 +468,7 @@ _ES: dict[str, str] = {
     "Invalid chain core: {!r} (one of {}).": "Núcleo de la cadena no válido: {!r} (uno de {}).",
     "Create requirements directory": "Crear el directorio de requirements",
     "Create uv venv (Python {}) for Odoo {}": "Crear el venv uv (Python {}) para Odoo {}",
+    "Update openupgradelib for Odoo {}": "Actualizar openupgradelib para Odoo {}",
     "Install psycopg2-binary for Odoo {}": "Instalar psycopg2-binary para Odoo {}",
     "Mark Odoo {} venv as ready": "Marcar el venv de Odoo {} como listo",
     "Mark the venv {} ready": "Marcar el venv {} como listo",

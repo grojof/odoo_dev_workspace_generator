@@ -45,6 +45,10 @@ All notable changes to this project are documented here. The format is based on
   website. It now comes back with `https://`, as OpenUpgrade writes it.
 - **The mail capture works when the client's first mail server uses a certificate, or is a user's own (19.0).** It
   stopped with a database error.
+- **A new migration environment to 18.0 or later works again.** OpenUpgrade 18.0 calls a function of
+  `openupgradelib` that is not in the version published on PyPI, so the step stopped at `base`. The library now
+  comes from its repository, as OpenUpgrade installs it. **If your 18.0 step stops with `has no attribute
+  'add_inherits_parent_xmlids'`, generate the environment again.**
 - **Products with negative stock keep a right average cost after a migration from 12.0.** The next receipt set a wrong
   one: five units short at 10, then ten received at 12, cost 14 each instead of 12. **If you migrated from 12.0 with
   products at average cost and negative stock, check their cost.**

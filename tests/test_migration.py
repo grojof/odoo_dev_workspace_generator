@@ -140,8 +140,28 @@ def test_venvs_install_applies_the_overrides_file_and_marks_ready():
     cmds = planners.plan_migration_venvs(env)
     install = next(c.command for c in cmds if "requirements.txt" in c.command)
     assert "--overrides" in install and "overrides-16.0.txt" in install
-    assert cmds[-1].command.startswith("touch")
     assert str(env.venv_ready_marker("16.0")) in cmds[-1].command
+
+
+def test_openupgradelib_comes_from_its_repository_as_openupgrade_installs_it():
+    env = MigrationEnv(source="17.0", target="18.0")
+    marker, checkout = env.venv_ready_marker("18.0"), env.openupgrade_clone_dir("18.0")
+    built = planners.plan_migration_venvs(env)
+    source = "git+https://github.com/OCA/openupgradelib.git@master"
+    assert any("psycopg2-binary" in c.command and source in c.command for c in built)
+    assert source in built[-1].command and str(marker) in built[-1].command
+
+    def again(text, *there):
+        return planners.plan_migration_venvs(
+            env, exists=lambda p: p in (marker, *there), read={marker: text}.get)
+
+    # A venv built before gets the library alone; one that has it, nothing.
+    update = again("", checkout)
+    assert len(update) == 2 and "--upgrade-package openupgradelib" in update[0].command
+    assert "uv venv" not in update[0].command and str(marker) in update[1].command
+    assert again(planners.OPENUPGRADELIB + "\n", checkout) == []
+    # The checkout is about to be cloned anew: its scripts can need a newer library.
+    assert len(again(planners.OPENUPGRADELIB + "\n")) == 2
 
 
 def test_venvs_skip_on_ready_marker_not_on_venv_dir():
