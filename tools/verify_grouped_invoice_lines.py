@@ -41,10 +41,12 @@ from odoo_dwg import ungroup  # noqa: E402
 SCHEMA = """
     CREATE TABLE res_company (id integer PRIMARY KEY, currency_id integer,
       fiscalyear_lock_date date DEFAULT '2026-07-31', tax_lock_date date DEFAULT '2026-06-30');
+    CREATE TABLE account_journal (id integer PRIMARY KEY, type varchar);
     CREATE TABLE account_account (id integer PRIMARY KEY, code varchar, reconcile boolean);
     CREATE TABLE account_move (id integer PRIMARY KEY, name varchar, move_type varchar,
       company_id integer, currency_id integer, amount_untaxed numeric, amount_tax numeric,
-      amount_total numeric, amount_residual numeric, date date DEFAULT '2026-09-01');
+      amount_total numeric, amount_residual numeric, date date DEFAULT '2026-09-01',
+      journal_id integer);
     CREATE TABLE account_move_line (id serial PRIMARY KEY,
       move_id integer REFERENCES account_move(id) ON DELETE CASCADE, account_id integer,
       partner_id integer, balance numeric, amount_currency numeric, debit numeric,

@@ -299,8 +299,15 @@ For a chain from 12.0 or older to 16.0 or later, the driver does that for the in
 and for any invoice still open. It runs right after the target step and its post hook, before the
 checkpoint, in one SQL transaction, one group at a time: one move, one account and one set of taxes.
 
-A closed period is one on or before the later of the company's lock dates (`fiscalyear_lock_date`,
-`tax_lock_date`). A paid invoice of a closed period keeps OpenUpgrade's result, the extra line with the
+A closed period is one on or before any lock date of the company that covers the move:
+
+| Lock date | Moves it covers |
+|---|---|
+| `fiscalyear_lock_date`, `tax_lock_date`, `hard_lock_date` (from 18.0) | all |
+| `period_lock_date` (up to 17.0) | all |
+| `sale_lock_date`, `purchase_lock_date` (from 18.0) | those of its journals; any other move, when both dates are set, up to the earlier |
+
+A paid invoice of a closed period keeps OpenUpgrade's result, the extra line with the
 whole amount, and is counted. The repair would not change its balances or its taxes, but it would
 change the journal detail of a year already closed and declared, and OpenUpgrade's maintainers advise
 against changing closed fiscal years (OCA/OpenUpgrade#3054). An invoice still open is repaired wherever
@@ -414,18 +421,20 @@ tags on every tax repartition line and journal item.
   a union OpenUpgrade 13.0 left.
 
 When the chain crosses 17.0, the target step runs the target's own Odoo after the valuation alignment:
-1. **The chart template's reload, restricted to taxes.** For a tax whose template is unchanged (amount
-   type, amount, number of repartition lines), only its repartition lines' tags are set from the
-   template. Any other tax is left and listed.
-2. **The grids of every journal item of an open period, from repartition lines**, the rule Odoo applies
-   when it posts. A closed period's items keep their grids, as OCA's `account_chart_update` leaves
-   them: their taxes are declared, and they are counted:
+1. **The tags of each tax, from its template.** For a tax whose template is unchanged (amount type, amount
+   and repartition lines), only its repartition lines' tags are set. The lines are paired by document, type
+   and factor, and by account if that is not enough. Any other tax is left and listed with its reason.
+2. **The grids of every journal item of an open period**, by the rule Odoo applies when it posts:
    - a tax line takes its repartition line's tags;
-   - a base line takes its taxes' base repartition tags for the document's type (credit note or
-     invoice);
-   - lines of plain entries, whose type depends on more than the move, are left and counted.
-3. **Old tags archived.** Tax tags that nothing uses and no tax report generates are archived, not
-   deleted.
+   - a base line takes its taxes' base repartition tags for the document's type (credit note or invoice). A
+     group of taxes stands for its children;
+   - a tax due on payment sets none on the invoice: its grids go on the cash-basis entry of the payment;
+   - lines of other plain entries, whose type depends on more than the move, are left and counted.
+
+   A closed period's items keep their grids, as OCA's `account_chart_update` leaves them: their taxes are
+   declared. They are counted.
+3. **Old tags archived.** Tax tags that were in use, that nothing uses any more and that no tax report
+   generates are archived, not deleted.
 
 Nothing is kept if a journal item's amounts, taxes or sign would change. The list is
 `logs/<target>-tax-grids.tsv`. The OCA AEAT declarations select journal items by tax, not by grid, so

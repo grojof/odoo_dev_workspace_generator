@@ -593,10 +593,15 @@ For a chain whose source is 12.0 or older and whose target is 16.0 or later, the
 invoices whose journal items were grouped at the source. It SHALL run right after the target step and its
 post hook, and before neutralising and checkpointing.
 
-It SHALL repair only invoices of open periods: dated after the later of their company's
-`fiscalyear_lock_date` and `tax_lock_date`, or with an amount still open. A paid invoice of a closed period
+It SHALL repair only invoices of open periods, or with an amount still open. A paid invoice of a closed period
 SHALL keep OpenUpgrade's result, the grouped item as a line of its own, as OpenUpgrade's maintainers advise
 (OCA/OpenUpgrade#3054); the repair SHALL say how many it kept that way.
+
+An open period is one after every lock date that covers the move:
+- `fiscalyear_lock_date`, `tax_lock_date` and, from 18.0, `hard_lock_date`;
+- `period_lock_date`, up to 17.0;
+- from 18.0, `sale_lock_date` for a move of a sales journal and `purchase_lock_date` for one of a purchase
+  journal; for any other move, the earlier of the two when both are set.
 
 A grouped item is a journal item of an invoice or credit note that:
 - OpenUpgrade 13.0 excluded from the invoice tab;
@@ -912,18 +917,36 @@ every product left, in `logs/<target>-valuation-aligned.tsv`.
 
 When the chain crosses 17.0, the target step SHALL, after the valuation alignment and before its checkpoint,
 run the target's Odoo to:
-- apply the chart template's reload restricted to taxes, setting the repartition lines' tags of every tax
-  whose template is unchanged, and leaving any other tax;
-- recompute the tax tags of every journal item of an invoice or credit note of an open period (dated after
-  the later of its company's `fiscalyear_lock_date` and `tax_lock_date`) from repartition lines: a tax line
-  from its repartition line, a base line from its taxes' base repartition lines for the document's type. A
-  closed period's items SHALL keep their tags, as OCA's `account_chart_update` leaves them: their taxes are
-  declared;
-- archive the tax tags no repartition line or journal item uses and no tax report generates.
+- set the repartition lines' tags of every tax whose template is unchanged (amount type, amount and
+  repartition lines) from that template, and leave any other tax;
+- recompute the tax tags of the journal items of open periods as Odoo sets them when it posts;
+- archive the tax tags that were in use before the refresh, that no repartition line or journal item uses any
+  more, and that no tax report generates.
+
+A tax's repartition lines SHALL be paired with its template's by document type, repartition type and factor,
+and by account when several share those and their tags differ, never by position. A tax whose lines do not pair
+SHALL be left.
+
+The journal items recomputed are:
+- those of an invoice or credit note, from its taxes due on invoice;
+- those of the cash-basis entry of an invoice's payment, from its taxes due on payment.
+
+A tax line gets its repartition line's tags. An item that bears taxes gets those of its taxes' base repartition
+lines for the document's type, where a group of taxes stands for its children. A cash-basis entry has the type
+of the invoice it comes from. Journal items of any other plain entry SHALL be left.
+
+A closed period's items SHALL keep their tags, as OCA's `account_chart_update` leaves them: their taxes are
+declared. Open periods are those the repair of grouped invoice items uses.
 
 It SHALL keep nothing when any journal item's amounts, taxes or tag inversion would change. It SHALL list
-every repartition line retagged, every tax left, every tag archived, and the number of journal items
-regridded, of plain-entry items left and of closed periods' items kept, in `logs/<target>-tax-grids.tsv`.
+every repartition line retagged, every tax left with its reason, every tag archived, and the number of journal
+items regridded, of plain-entry items left and of closed periods' items kept, in
+`logs/<target>-tax-grids.tsv`.
+
+#### Scenario: A database whose grids are already right
+
+- **WHEN** the refresh runs on invoices the target's Odoo posted with its own chart
+- **THEN** it changes no tag and archives none
 
 #### Scenario: Unsigned tags from an older chart
 
@@ -942,8 +965,28 @@ regridded, of plain-entry items left and of closed periods' items kept, in `logs
 
 #### Scenario: A closed period's journal items
 
-- **WHEN** an invoice dated on or before its company's lock date carries the source chart's tags
+- **WHEN** an invoice dated on or before a lock date that covers it carries the source chart's tags
 - **THEN** its journal items keep them, and are counted as kept
+
+#### Scenario: A group of taxes
+
+- **WHEN** an invoice line bears a group of taxes
+- **THEN** it gets the base tags of the group's children
+
+#### Scenario: A tax due on payment
+
+- **WHEN** an invoice bears a tax due on payment and has been paid
+- **THEN** the invoice's items get no tag from that tax, and the payment's cash-basis entry gets them
+
+#### Scenario: Repartition lines in another order
+
+- **WHEN** a tax holds its -100 % line before its 100 % line, and its template after it
+- **THEN** each line gets the tags of the template's line with its factor
+
+#### Scenario: Only sales are locked
+
+- **WHEN** an 18.0 company has a `sale_lock_date` and no other lock date
+- **THEN** the items of older customer invoices keep their tags, and those of vendor bills are recomputed
 
 ### Requirement: Source configuration the chain changes is put back at the target step
 

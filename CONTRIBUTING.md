@@ -83,6 +83,7 @@ python tools/verify_neutralise_sources.py        # the catalogue vs Odoo's neutr
 python tools/verify_intake.py                    # intake on real tools: restore, reader role, core, filestore, audits, bank lines, journal codes
 python tools/verify_migration_audit.py           # migrate audit on 12.0- and 18.0-shaped databases, and a role refused one table
 python tools/verify_grouped_invoice_lines.py     # the repair of grouped invoice items, on a throwaway PostgreSQL
+python tools/verify_tax_grids.py                 # journal items' tax grids as Odoo sets them, on a throwaway PostgreSQL
 python tools/verify_source_taxes.py              # keep the source's journal-item taxes, take back OpenUpgrade 13.0's additions
 python tools/verify_group_tax_accounts.py        # former group taxes get their children's accounts after the 13.0 step
 python tools/verify_filed_declarations.py        # keep a source's filed declarations, put back what the chain deletes
@@ -96,7 +97,7 @@ python tools/verify_menu_references.py           # keep and put back rows pointi
 | `verify_support_matrix.py`, `verify_odools_config.py`, `verify_egress_pins.py` | the network |
 | `verify_workspace_versions.py` | the network **and** a host it may change (it previews, asks, and cleans up) |
 | `verify_generated_shell.py` | `shellcheck` on the host |
-| `verify_pg_hba_trust.py`, `verify_mail_capture.py`, `verify_migration_tester.py`, `verify_neutralisation.py`, `verify_migration_audit.py`, `verify_grouped_invoice_lines.py`, `verify_source_taxes.py`, `verify_group_tax_accounts.py`, `verify_filed_declarations.py`, `verify_retired_modules.py`, `verify_migrated_payments.py`, `verify_menu_references.py`, `verify_intake.py` (also `git` and `tar`) | the host's PostgreSQL binaries; each runs a cluster of its own |
+| `verify_pg_hba_trust.py`, `verify_mail_capture.py`, `verify_migration_tester.py`, `verify_neutralisation.py`, `verify_migration_audit.py`, `verify_grouped_invoice_lines.py`, `verify_tax_grids.py`, `verify_source_taxes.py`, `verify_group_tax_accounts.py`, `verify_filed_declarations.py`, `verify_retired_modules.py`, `verify_migrated_payments.py`, `verify_menu_references.py`, `verify_intake.py` (also `git` and `tar`) | the host's PostgreSQL binaries; each runs a cluster of its own |
 | `verify_neutralise_sources.py` | the local clones under `~/odoo-migrations/.repos` (`git` may fetch an OCA file it cites) |
 | `verify_migration_driver.py` | `bash`, and `pytest` in the Python that runs it |
 | `verify_demo_seed.py` | nothing but `bash` |
@@ -132,6 +133,13 @@ table, that check must be unreadable and the others must stand.
 - databases without grouped items or without OpenUpgrade 13.0's columns.
 
 It found that a two-column detail table (its `id` and the line) was being copied as a many-to-many link.
+
+`verify_tax_grids.py` recomputes the tax grids of invoices that carry the source chart's tag, on 17.0- and
+18.0-shaped databases. It covers:
+- taxes due on invoice and on payment, invoices and credit notes, and the payments' cash-basis entries;
+- a group of taxes, and a tax whose amount bears another tax;
+- each lock date, and the moves it covers;
+- the counts, a second run that changes nothing, and the tags archived.
 
 `verify_group_tax_accounts.py` runs the repair of former group taxes on a 13.0-shaped database as
 OpenUpgrade 13.0 leaves it. It covers:
