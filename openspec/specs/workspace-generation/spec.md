@@ -17,6 +17,15 @@ The clone SHALL be shallow by default and without a profile option: a developmen
 branch history, which is most of a clone's size. The documentation SHALL state how to fetch the full history
 (`git fetch --unshallow`) for whoever needs it, and refreshing the cache SHALL keep working on a shallow clone.
 
+An OCA repository without a version's branch SHALL be said, and that version SHALL go without it: no link is left
+pointing at nothing. One that does not exist, or a server that does not answer, SHALL stop the plan and name the
+repository.
+
+#### Scenario: An OCA repository not yet on a version
+
+- **WHEN** a workspace has 18.0 and 19.0 and an OCA repository has no `19.0` branch
+- **THEN** the workspace is created, 18.0 has the repository, and the plan's output says that 19.0 goes without it
+
 #### Scenario: Clone a version once
 
 - **WHEN** generating a workspace whose version `18.0` is not yet in the cache

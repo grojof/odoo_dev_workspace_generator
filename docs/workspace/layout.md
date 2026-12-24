@@ -4,7 +4,7 @@ title: "Workspace layout"
 description: "The directory structure odoo_dwg generates for a client workspace and the shared repo cache."
 tags: [workspace, layout, venv]
 audience: [developer]
-updated: 2026-09-20
+updated: 2026-12-25
 ---
 
 # Workspace layout
@@ -19,7 +19,8 @@ read-only repo cache** reused across workspaces, and one **per-client workspace*
 │   ├── odoo-17.0/  odoo-18.0/  ...      # git clone --depth 1 --branch <ver> --single-branch
 │   └── oca/<repo>-<ver>/ ...            # OCA repos on the matching branch
 └── <name>/                             # a client workspace
-    ├── addons-custom/                   # your modules
+    ├── addons-custom/                   # your modules, and repositories with modules inside
+    │   └── odoo<major>/<repo>           # a client's repository, on that version's branch
     ├── addons-oca/odoo<major>/<repo>    # per-version symlinks into .repos/oca
     ├── config/odoo<major>.conf          # one config per version
     ├── .venv/odoo<major>/               # one virtualenv per version
@@ -37,8 +38,8 @@ read-only repo cache** reused across workspaces, and one **per-client workspace*
 - **Instance name**: `odoo<major><name>` (e.g. `odoo18acme`).
 - **Per-version HTTP port**: `http_port_base + step` per major, ordered by major, so versions never collide
   (e.g. base 8069 → 8069 / 8079 / 8089). The live-chat/bus port is `http_port + 1000`.
-- **Composed `addons_path`** (precedence): `addons-custom` → each OCA repo (via its per-version symlink) →
-  the shared `odoo/addons`.
+- **Composed `addons_path`** (precedence): the directories of `addons-custom` with modules (see below) → each
+  OCA repo (via its per-version symlink) → the shared `odoo/addons`.
 - **Venv ready marker**: `.venv/odoo<major>/.odwg-ready`, written once every install in that venv finished.
   A build is skipped on the marker, never on the directory, so an interrupted build is redone.
 - **Development posture in every generated `odoo.conf`**: `http_interface = 127.0.0.1` (the instance is not
@@ -47,11 +48,39 @@ read-only repo cache** reused across workspaces, and one **per-client workspace*
   debugger), `admin_passwd = admin` (Odoo's database-manager password — a development default; change it
   before exposing the instance anywhere), and SMTP pointed at the local mail capture.
 
-**Scheduled jobs from 19.0 on.** Up to 18.0, a server started like this runs the scheduled jobs of the databases it
+## The client's repositories
+
+Odoo looks for modules exactly one level inside each directory of `addons_path`. With a repository cloned in
+`addons-custom/<repo>`, Odoo does not see its modules when only `addons-custom` is named: it says
+`invalid module names, ignored`, or nothing, and installs nothing.
+
+The generated files name every directory under `addons-custom` that holds a module, down to three levels, so
+these all work:
+
+| Where the module is | For |
+|---|---|
+| `addons-custom/<module>` | every version of the workspace |
+| `addons-custom/<repo>/<module>` | every version |
+| `addons-custom/<repo>/<submodule>/<module>`, as on Odoo.sh | every version |
+| `addons-custom/odoo18/<module>`, `addons-custom/odoo18/<repo>/…` | 18.0 only, and before the others |
+
+**Manage → Add a client's repository** is the short way. It asks for the address and for the branch of each
+version, clones each one in `addons-custom/odoo<major>/<repo>` with its submodules, and updates the files. It
+never asks for a password: git must already have access (`git ls-remote <address>` in the same terminal
+answers without asking).
+
+If you clone or move a repository by hand, run **Manage → Refresh generated files** after it. The clones of
+the client's repositories are yours: no action of the tool pulls, changes or deletes them.
+
+## Scheduled jobs from 19.0 on
+
+Up to 18.0, a server started like this runs the scheduled jobs of the databases it
 has open. From 19.0 on it runs those of **every** database its PostgreSQL role owns
 ([`cron_database_list`](https://github.com/odoo/odoo/blob/19.0/odoo/service/server.py)), including copies of other
 clients that nobody opened, so they are off. To test one, use *Run Manually* in *Settings > Technical > Scheduled
 Actions* (developer mode), or start the server for one database: `bash scripts/run-odoo19.sh -d <database> --max-cron-threads=1`.
+
+## Sources
 
 The clone command, `addons_path`, and `odoo.conf` keys follow the official Odoo documentation:
 

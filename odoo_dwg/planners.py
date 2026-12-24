@@ -17,6 +17,7 @@ from . import egress, neutralise, retire, templates, tester
 from .i18n import tf
 from .models import (
     DB_NAME_RE,
+    GIT_NEVER_ASKS,
     MODULE_NAME_RE,
     PKG_RESOURCES_LAST_MAJOR,
     SETUPTOOLS_PIN,
@@ -108,6 +109,33 @@ def _clone_command(url: str, version: str, dest: Path) -> str:
     )
 
 
+def _clone_oca_command(repo: str, version: str, dest: Path, without: str) -> str:
+    """Clone an OCA repository, or say ``without`` when it has no branch for that version.
+
+    ``git ls-remote --exit-code`` answers 2 for exactly that. Any other failure is a repository that does
+    not exist or a server that does not answer, and stops the step."""
+    url = f"{WorkspaceConfig.oca_url_base}/{repo}.git"
+    return (
+        f"code=0; {GIT_NEVER_ASKS} git ls-remote --exit-code --heads {shlex.quote(url)} "
+        f"{shlex.quote(f'refs/heads/{version}')} >/dev/null || code=$?; "
+        f"if [ $code = 0 ]; then {_clone_command(url, version, dest)}; "
+        f"elif [ $code = 2 ]; then echo {shlex.quote(f'[WARN] {without}')}; "
+        f"else echo {shlex.quote(f'[ERROR] Cannot read {url}: does OCA have a repository {repo}?')}; exit $code; fi"
+    )
+
+
+def _link_oca_command(target: Path, link: Path) -> str:
+    """Only when the clone is there: a repository without that version leaves no link, rather than one
+    pointing at nothing."""
+    return (
+        f"mkdir -p {shlex.quote(str(link.parent))} && "
+        f"if [ -d {shlex.quote(str(target))} ]; then "
+        # -T: replace the link itself. Without it, an existing real directory at that path would get the
+        # symlink nested inside.
+        f"ln -sfnT {shlex.quote(str(target))} {shlex.quote(str(link))}; fi"
+    )
+
+
 def plan_repo_cache(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Command]:
     """Clone each Odoo version and each OCA repo into the shared cache, once.
 
@@ -135,11 +163,11 @@ def plan_repo_cache(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Comma
             dest = cfg.oca_clone_dir(repo, version)
             if exists(dest):
                 continue
-            url = f"{cfg.oca_url_base}/{repo}.git"
             commands.append(
                 Command(
                     tf("Clone OCA {} ({}) into the shared cache", repo, version),
-                    _clone_command(url, version, dest),
+                    _clone_oca_command(repo, version, dest,
+                                       f"OCA {repo} has no {version} branch: Odoo {version} goes without it"),
                 )
             )
     return commands
@@ -184,20 +212,43 @@ def plan_workspace_links(cfg: WorkspaceConfig) -> list[Command]:
         )
     ]
 
-    # OCA symlinks, per version, into the shared cache.
-    for repo in cfg.oca_repos:
-        for version in cfg.versions:
-            link = cfg.oca_symlink_dir(repo, version)
-            target = cfg.oca_clone_dir(repo, version)
-            commands.append(
-                Command(
-                    tf("Link OCA {} for Odoo {}", repo, version),
-                    f"mkdir -p {shlex.quote(str(link.parent))} && "
-                    # -T: replace the link itself. Without it, an existing real
-                    # directory at that path would get the symlink nested inside.
-                    f"ln -sfnT {shlex.quote(str(target))} {shlex.quote(str(link))}",
-                )
-            )
+    return commands + _plan_oca_links(cfg)
+
+
+def _plan_oca_links(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Command]:
+    """The OCA symlinks, per version, into the shared cache."""
+    return [
+        Command(tf("Link OCA {} for Odoo {}", repo, version),
+                _link_oca_command(cfg.oca_clone_dir(repo, version), cfg.oca_symlink_dir(repo, version)))
+        for repo in cfg.oca_repos
+        for version in cfg.versions
+        if not exists(cfg.oca_symlink_dir(repo, version))
+    ]
+
+
+def plan_client_repository(cfg: WorkspaceConfig, url: str, repo: str, branches: dict[str, str]) -> list[Command]:
+    """Clone a client's repository once per version, on that version's branch, with its submodules.
+
+    The whole history, unlike the shared clones: it is where the client's modules are developed. A submodule
+    that cannot be read does not lose the rest: on Odoo.sh each has its own key."""
+    commands: list[Command] = []
+    for version, branch in branches.items():
+        dest = cfg.client_repo_dir(repo, version)
+        # Hidden, so an interrupted clone is not taken for a directory of modules.
+        staging = shlex.quote(str(dest.with_name(f".{repo}.partial")))
+        commands += [
+            Command(
+                tf("Clone {} ({}) for Odoo {}", repo, branch, version),
+                f"mkdir -p {shlex.quote(str(dest.parent))} && rm -rf {staging} && "
+                f"{GIT_NEVER_ASKS} git clone --branch {shlex.quote(branch)} -- {shlex.quote(url)} {staging} && "
+                f"mv -T {staging} {shlex.quote(str(dest))}",
+            ),
+            Command(
+                tf("Fetch the submodules of {} for Odoo {}", repo, version),
+                f"{GIT_NEVER_ASKS} git -C {shlex.quote(str(dest))} submodule update --init --recursive || "
+                f"echo {shlex.quote(f'[WARN] A submodule of {repo} could not be read: its modules are missing')}",
+            ),
+        ]
     return commands
 
 
@@ -1152,7 +1203,6 @@ def plan_migration_oca(
     """
     commands: list[Command] = []
     for repo in env.oca_repos:
-        url = f"{WorkspaceConfig.oca_url_base}/{repo}.git"
         for version in versions if versions is not None else env.chain():
             dest = env.oca_clone_dir(repo, version)
             link = env.oca_link_dir(repo, version)
@@ -1160,21 +1210,14 @@ def plan_migration_oca(
                 commands.append(
                     Command(
                         tf("Clone OCA {} ({}) into the shared cache", repo, version),
-                        f"if git ls-remote --exit-code --heads {shlex.quote(url)} "
-                        f"{shlex.quote(version)} >/dev/null 2>&1; then "
-                        f"{_clone_command(url, version, dest)}; "
-                        f"else echo {shlex.quote(f'OCA {repo} has no {version} branch — that step has no OCA source for it')}; "
-                        f"fi",
+                        _clone_oca_command(repo, version, dest, f"OCA {repo} has no {version} branch: "
+                                                                "that step has no OCA source for it"),
                     )
                 )
             commands.append(
                 Command(
                     tf("Link OCA {} for Odoo {}", repo, version),
-                    f"mkdir -p {shlex.quote(str(link.parent))} && "
-                    # Only when the clone is there: an unported repository leaves
-                    # no link rather than one pointing at nothing.
-                    f"if [ -d {shlex.quote(str(dest))} ]; then "
-                    f"ln -sfnT {shlex.quote(str(dest))} {shlex.quote(str(link))}; fi",
+                    _link_oca_command(dest, link),
                 )
             )
     return commands
@@ -1361,9 +1404,9 @@ def plan_clean_migration(root: Path, repos_dir: Path | None = None) -> list[Comm
 
 
 def plan_refresh_repos(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Command]:
-    """Fast-forward-pull every present clone in the shared cache for this
-    workspace's versions/OCA repos. Absent clones are skipped (nothing to refresh)."""
-    commands: list[Command] = []
+    """Bring the shared cache up to date with this workspace's versions and OCA repositories: clone and link
+    what is missing, such as a repository added to the profile, and fast-forward the rest."""
+    commands = plan_repo_cache(cfg, exists)
     for version in cfg.versions:
         dest = cfg.odoo_clone_dir(version)
         if exists(dest):
@@ -1383,7 +1426,7 @@ def plan_refresh_repos(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Co
                         f"git -C {shlex.quote(str(dest))} pull --ff-only",
                     )
                 )
-    return commands
+    return commands + _plan_oca_links(cfg, exists)
 
 
 def plan_generate_workspace(

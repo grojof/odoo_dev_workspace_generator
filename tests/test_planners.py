@@ -170,12 +170,12 @@ def test_a_half_built_venv_is_rebuilt_not_skipped():
     assert ".odwg-ready" in build[-1].command
 
 
-def test_refresh_repos_pulls_present_clones_only():
+def test_refresh_repos_pulls_present_clones_and_brings_the_missing_ones():
     cfg = _cfg(versions=["17.0", "18.0"])
     present = cfg.odoo_clone_dir("18.0")
-    cmds = planners.plan_refresh_repos(cfg, exists=lambda p: p == present)
-    assert len(cmds) == 1
-    assert cmds[0].command.startswith("git -C ") and "pull --ff-only" in cmds[0].command
+    clone, pull = planners.plan_refresh_repos(cfg, exists=lambda p: p == present)
+    assert "git clone" in clone.command and "odoo-17.0" in clone.command
+    assert pull.command.startswith("git -C ") and "pull --ff-only" in pull.command
 
 
 # --- provisioning (F2) -----------------------------------------------------

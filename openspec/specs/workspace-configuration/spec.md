@@ -89,10 +89,21 @@ that version's Odoo reads — `longpolling_port` up to Odoo 15, `gevent_port` fr
 
 ### Requirement: Composed addons_path
 
-The system SHALL compose each instance's `addons_path`, in precedence order, from the workspace
-`addons-custom` directory, the per-version symlink of each configured OCA repository under
+The system SHALL compose each instance's `addons_path`, in precedence order, from the workspace's custom
+directories, the per-version symlink of each configured OCA repository under
 `addons-oca/odoo<major>/`, and the version's `odoo/addons` in the shared repo cache. The composed value MUST
 reference only paths inside the workspace or the shared cache.
+
+Odoo looks one level inside each entry, so the custom directories SHALL be every one that holds a module: those
+under `addons-custom/odoo<major>` first, then `addons-custom` itself, which is always there, then the rest of
+`addons-custom` down to three levels. What is under another version's `odoo<major>` SHALL be left out. They SHALL
+be read from the disk whenever the files that name them are written, and SHALL NOT be kept in the profile or
+taken from it.
+
+#### Scenario: A client's repository inside addons-custom
+
+- **WHEN** `addons-custom/odoo18/client` holds modules, and so does its submodule `addons-custom/odoo18/client/OCA/web`
+- **THEN** the 18.0 instance's `addons_path` names both before `addons-custom`, and the 17.0 instance's names neither
 
 #### Scenario: addons_path ordering
 

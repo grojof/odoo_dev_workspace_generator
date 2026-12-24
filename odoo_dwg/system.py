@@ -24,6 +24,7 @@ from .i18n import t, tf
 from .models import (  # noqa: F401 (re-exported)
     DB_ROLE_RE,
     DEFAULT_DB_ROLE,
+    GIT_NEVER_ASKS,
     Command,
     local_cluster_port,
     parse_pg_lsclusters,
@@ -642,6 +643,48 @@ def git_raw_log(repo: Path | str, paths: list[str], batch: int = 400) -> str | N
             return None
         out.append(text)
     return "".join(out)
+
+
+#: How far under ``addons-custom`` a module is looked for: a repository, a directory inside it (a submodule, as
+#: Odoo.sh has them) and one more.
+_CUSTOM_ADDONS_DEPTH = 3
+
+
+def _addons_under(directory: Path, depth: int) -> list[Path]:
+    """``directory`` when it holds a module, and every one below that does. Modules are not entered."""
+    from .intake import MANIFESTS
+
+    try:
+        inside = sorted(p for p in directory.iterdir() if p.is_dir() and not p.name.startswith("."))
+    except OSError:
+        return []
+    modules = {p for p in inside if any((p / manifest).is_file() for manifest in MANIFESTS)}
+    found = [directory] if modules else []
+    for path in inside:
+        # A comma would split the path in two in ``addons_path``. ``setup`` is OCA's packaging, with a
+        # link to each module of the same repository.
+        if depth and path not in modules and "," not in path.name and path.name != "setup":
+            found += _addons_under(path, depth - 1)
+    return found
+
+
+def find_custom_addons(custom: Path, major: int) -> list[Path]:
+    """The directories of a workspace's ``addons-custom`` one Odoo version loads modules from, in
+    precedence order: those under ``odoo<major>``, ``addons-custom`` itself, and the rest. Another
+    version's ``odoo<major>`` is left out."""
+    own = _addons_under(custom / f"odoo{major}", _CUSTOM_ADDONS_DEPTH)
+    shared = [path for path in _addons_under(custom, _CUSTOM_ADDONS_DEPTH)
+              if path != custom and not re.fullmatch(r"odoo\d+", path.relative_to(custom).parts[0])]
+    return [*own, custom, *shared]
+
+
+def git_branches(url: str) -> tuple[list[str], str]:
+    """A repository's branches, or why they cannot be read. It never asks: a password prompt would sit
+    behind the menu, invisible."""
+    result = run(f"{GIT_NEVER_ASKS} timeout 60 git ls-remote --heads -- {shlex.quote(url)}")
+    if result.returncode != 0:
+        return [], result.stderr.strip()
+    return [line.split("refs/heads/", 1)[1] for line in result.stdout.splitlines() if "refs/heads/" in line], ""
 
 
 def scan_manifests(root: Path | str, dirs: list[str]) -> list[tuple[str, str, str]]:
