@@ -397,6 +397,22 @@ _ES: dict[str, str] = {
     "This removes and rebuilds .venv/odoo{}.": "Esto elimina y reconstruye .venv/odoo{}.",
     "Add OCA repositories": "Añadir repositorios de la OCA",
     "Add a client's repository": "Añadir un repositorio del cliente",
+    "Check what the client's modules need": "Comprobar qué necesitan los módulos del cliente",
+    "Odoo {}: there are no modules in addons-custom.": "Odoo {}: no hay módulos en addons-custom.",
+    "Odoo {}: {} needs the module {}, which is in none of its add-ons directories.":
+        "Odoo {}: {} necesita el módulo {}, que no está en ninguna de sus carpetas de add-ons.",
+    "OCA has it in {}: add that repository to the workspace.":
+        "La OCA lo tiene en {}: añade ese repositorio al workspace.",
+    "Odoo {} has no finished venv: its Python libraries were not checked.":
+        "Odoo {} no tiene un venv terminado: no se han comprobado sus librerías de Python.",
+    "Odoo {}: the Python libraries could not be checked: {}":
+        "Odoo {}: no se han podido comprobar las librerías de Python: {}",
+    "Odoo {}: {} needs the Python library {}: {}": "Odoo {}: {} necesita la librería de Python {}: {}",
+    "Odoo {}: what the client's modules need is all here.":
+        "Odoo {}: está todo lo que necesitan los módulos del cliente.",
+    "Install the Python libraries the add-ons ask for, Odoo {}":
+        "Instalar las librerías de Python que piden los add-ons, Odoo {}",
+    "Install {} for Odoo {}": "Instalar {} para Odoo {}",
     "OCA repositories to add (comma-separated)": "Repositorios de la OCA que añadir (separados por comas)",
     "They are already in the workspace.": "Ya están en el workspace.",
     "{} is already there.": "{} ya existe.",

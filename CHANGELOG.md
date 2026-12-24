@@ -9,8 +9,12 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - **Add a client's repository to a workspace** from the menu: each version on its branch, with its submodules.
 - **Add OCA repositories to a workspace** from the menu.
+- **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed
+- **Workspaces have the Python libraries of their OCA and client repositories.** Only Odoo's own were installed, and
+  many modules ended in `Python library not installed`. **In a workspace you already have, run *Refresh shared
+  repos*.**
 - **The modules of a client's repository are found.** Cloned in `addons-custom/<repo>`, Odoo did not see them, and
   installing one ended without an error and without the module. Submodules, and one directory per version
   (`addons-custom/odoo18/…`), work too. **In a workspace you already have, run *Refresh generated files*.**

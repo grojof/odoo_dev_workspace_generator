@@ -658,6 +658,28 @@ def _manifest(path: Path) -> dict | None:
     return None
 
 
+def modules_needed(custom: list[Path], directories: list[Path]) -> tuple[list[str], dict[str, list[str]]]:
+    """What the modules in ``custom`` need, followed through ``depends`` over ``directories`` in Odoo's order.
+
+    The modules found, themselves included, and the ones that are nowhere, each with who asks for it."""
+    pending = [path.name for top in custom if top.is_dir() for path in sorted(top.iterdir())
+               if (manifest := _manifest(path)) is not None and manifest.get("installable", True) is not False]
+    needed: dict[str, None] = {}
+    missing: dict[str, list[str]] = {}
+    while pending:
+        name = pending.pop()
+        if name in needed:
+            continue
+        home = next((d / name for d in directories if _manifest(d / name) is not None), None)
+        needed[name] = None
+        for dependency in manifest_depends(home) if home else []:
+            if any(_manifest(d / dependency) is not None for d in directories):
+                pending.append(dependency)
+            else:
+                missing.setdefault(dependency, []).append(name)
+    return sorted(needed), {name: sorted(who) for name, who in sorted(missing.items())}
+
+
 def manifest_auto_install(path: Path) -> list[str] | None:
     """What must be installed for Odoo to install this module by itself, or None
     when it never does. ``auto_install: True`` means all of ``depends``; from 16.0

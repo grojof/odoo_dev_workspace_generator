@@ -8,16 +8,19 @@ destructive step behind an exact-phrase confirmation.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from .. import planners
+from .. import planners, preflight, templates
 from ..i18n import t, tf
+from ..intake import pip_requirements
 from ..models import (
     GIT_BRANCH_RE,
     GIT_URL_RE,
     OCA_REPO_RE,
+    Command,
     InterpreterChoice,
     WorkspaceConfig,
     interpreter_from_pyvenv,
@@ -41,6 +44,7 @@ from ..system import (
     list_dirs,
     local_db_port,
     preview_commands,
+    run,
     uv_python_minors,
 )
 from ..ui import level_text
@@ -284,8 +288,56 @@ def _regenerate_venv(cfg: WorkspaceConfig) -> None:
     )
 
 
+def _plan_libraries(cfg: WorkspaceConfig, versions: list[str]) -> list[Command]:
+    """What the add-ons ask for now, into the venvs that are there. A build does it for the others."""
+    return [planners.plan_addon_libraries(cfg, version) for version in versions
+            if cfg.venv_ready_marker(version).exists()]
+
+
 def _refresh_repos(cfg: WorkspaceConfig) -> None:
-    _apply_if_confirmed(planners.plan_refresh_repos(cfg, exists=_exists))
+    _apply_if_confirmed(planners.plan_refresh_repos(cfg, exists=_exists) + _plan_libraries(cfg, cfg.versions))
+
+
+def _cached_oca_homes(cfg: WorkspaceConfig, module: str, version: str) -> list[str]:
+    """The OCA repositories of the shared cache, of any workspace, that have ``module`` in that version."""
+    suffix = f"-{version}"
+    return [clone.removesuffix(suffix) for clone in list_dirs(str(cfg.repos_dir / "oca"))
+            if clone.endswith(suffix) and (cfg.repos_dir / "oca" / clone / module).is_dir()]
+
+
+def _check_client_modules(cfg: WorkspaceConfig) -> None:
+    """Say what the client's modules need and the workspace does not have, before Odoo does one at a time."""
+    _look_for_addons(cfg)
+    for version in cfg.versions:
+        directories = [*cfg.addons_dirs(version), cfg.odoo_clone_dir(version) / "odoo" / "addons"]
+        needed, missing = preflight.modules_needed(cfg.custom_addons[version], directories)
+        if not needed:
+            print(level_text("INFO", tf("Odoo {}: there are no modules in addons-custom.", version)))
+            continue
+        for module, who in missing.items():
+            print(level_text("WARN", tf("Odoo {}: {} needs the module {}, which is in none of its add-ons directories.",
+                                        version, ", ".join(who), module)))
+            homes = _cached_oca_homes(cfg, module, version)
+            if homes:
+                print(level_text("INFO", tf("OCA has it in {}: add that repository to the workspace.",
+                                            ", ".join(homes))))
+        if not cfg.venv_ready_marker(version).exists():
+            print(level_text("WARN", tf("Odoo {} has no finished venv: its Python libraries were not checked.",
+                                        version)))
+            continue
+        asked = run(templates.module_libraries_command(cfg, version, needed))
+        lacks = re.findall(r"^\[python\] (\S+) needs (.+) for \S+: (.*)$", asked.stderr, re.MULTILINE)
+        if asked.returncode != 0 and not lacks:
+            print(level_text("ERROR", tf("Odoo {}: the Python libraries could not be checked: {}", version,
+                                         asked.stderr.strip()[-300:])))
+            continue
+        for module, library, why in lacks:
+            print(level_text("WARN", tf("Odoo {}: {} needs the Python library {}: {}", version, module, library, why)))
+        if not missing and not lacks:
+            print(level_text("OK", tf("Odoo {}: what the client's modules need is all here.", version)))
+        install = pip_requirements([library for _module, library, why in lacks if why == "not installed"])
+        if install:
+            _apply_if_confirmed([planners.plan_module_libraries(cfg, version, install)])
 
 
 def _add_oca_repos(cfg: WorkspaceConfig) -> None:
@@ -303,6 +355,7 @@ def _add_oca_repos(cfg: WorkspaceConfig) -> None:
         return
     _look_for_addons(candidate)
     commands = planners.plan_repo_cache(candidate, exists=_exists) + planners.plan_workspace_links(candidate)
+    commands += _plan_libraries(candidate, candidate.versions)
     # The files last, with the profile: a repository that cannot be cloned is not left in them.
     commands += planners.plan_refresh_files(candidate, _existing_interpreters(candidate), _read, _stamp())
     if _apply_if_confirmed(commands):
@@ -344,7 +397,8 @@ def _add_client_repo(cfg: WorkspaceConfig) -> None:
         print(level_text("INFO", tf("This tool never asks for a password. Try it yourself first: git ls-remote {}", url)))
         return
     chosen = _ask_branches(cfg, repo, branches)
-    if not chosen or not _apply_if_confirmed(planners.plan_client_repository(cfg, url, repo, chosen)):
+    if not chosen or not _apply_if_confirmed(
+            planners.plan_client_repository(cfg, url, repo, chosen) + _plan_libraries(cfg, list(chosen))):
         return
     for version in chosen:
         home = cfg.client_repo_dir(repo, version)
@@ -353,6 +407,7 @@ def _add_client_repo(cfg: WorkspaceConfig) -> None:
             print(level_text("WARN", tf("No Odoo module found in {}.", str(home))))
     print(level_text("INFO", t("Now the files that name the add-ons directories:")))
     _refresh_files(cfg)
+    _check_client_modules(cfg)
 
 
 def _add_version(cfg: WorkspaceConfig) -> None:
@@ -436,6 +491,7 @@ def _manage_workspace() -> None:
                 "Add a version",
                 "Add OCA repositories",
                 "Add a client's repository",
+                "Check what the client's modules need",
                 "Capture a database's mail in Mailpit",
                 "Restore a database's mail configuration",
                 "Check whether a database can mail out",
@@ -460,6 +516,8 @@ def _manage_workspace() -> None:
             _add_oca_repos(cfg)
         elif action == "Add a client's repository":
             _add_client_repo(cfg)
+        elif action == "Check what the client's modules need":
+            _check_client_modules(cfg)
         elif action == "Capture a database's mail in Mailpit":
             capture_mail(cfg.db_host, cfg.db_port, cfg.db_user)
         elif action == "Restore a database's mail configuration":
