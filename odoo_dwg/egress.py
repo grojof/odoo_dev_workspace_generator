@@ -332,7 +332,7 @@ def mail_restore_sql() -> str:
 
     Only the rows capture recorded: a mail server the client had switched off
     before the capture stays off. A recorded row that no longer exists is raised
-    as a notice rather than passed over — a mail server a migration removed is a
+    as a warning rather than passed over — a mail server a migration removed is a
     difference between the database that was captured and the one handed back.
     """
     return (
@@ -348,7 +348,7 @@ def mail_restore_sql() -> str:
         f"SELECT count(*) INTO missing FROM {CAPTURE_RECORD_TABLE} r "
         "WHERE r.relation = 'ir_mail_server' AND r.role = 'deactivated' "
         "AND NOT EXISTS (SELECT 1 FROM ir_mail_server s WHERE s.id = r.row_id); "
-        "IF missing > 0 THEN RAISE NOTICE "
+        "IF missing > 0 THEN RAISE WARNING "
         "'% mail server(s) recorded by the capture no longer exist', missing; END IF; "
         "IF to_regclass('fetchmail_server') IS NOT NULL THEN "
         "UPDATE fetchmail_server SET active = true WHERE id IN "

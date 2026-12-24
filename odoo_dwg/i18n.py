@@ -781,6 +781,11 @@ _ES: dict[str, str] = {
         "que pase a producción, nunca en una copia en pruebas.",
     "{} row(s) did not exist in production and will stay neutralised:":
         "{} fila(s) no existían en producción y seguirán neutralizadas:",
+    "Every value production had is back.": "Todos los valores que tenía producción han vuelto.",
+    "Production's values below have no place in this database any more. Set them by hand where this "
+    "version keeps them; the values are in table {}. Drop it afterwards: it holds secrets.":
+        "Estos valores de producción ya no tienen sitio en esta base de datos. Ponlos a mano donde los "
+        "guarde esta versión; los valores están en la tabla {}. Bórrala después: contiene secretos.",
     "No neutralisation is recorded in {}.": "No hay ninguna neutralización anotada en {}.",
     "Nothing in {} can act on the outside.": "Nada en {} puede actuar hacia fuera.",
     "{} can still act on the outside:": "{} todavía puede actuar hacia fuera:",

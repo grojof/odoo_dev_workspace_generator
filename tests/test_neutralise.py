@@ -134,6 +134,21 @@ def test_restore_gives_back_the_first_run_and_names_the_rest():
     assert "rec.run > first_run" in sql and "left neutralised, not in production" in sql
     assert "jsonb_populate_record" in sql
     assert f"DROP TABLE {nz.RECORD_TABLE}, {nz.RULE_TABLE}, {nz.RUN_TABLE}" in sql
+    # A warning, which the quiet apply prints; and never the value in the listing.
+    assert "RAISE WARNING '% production value(s) not put back" in sql
+    assert "original" not in nz.not_restored_sql()
+
+
+def test_what_a_restore_could_not_put_back_is_named_without_its_value(monkeypatch, capsys):
+    monkeypatch.setattr(common, "psql_scalar", lambda *a: "t")
+    monkeypatch.setattr(common, "psql_rows", lambda *a: [
+        ["tax-es-sii", "res_company", "sii_test", "column", "1, 2"]])
+    common._name_not_restored("acme", "127.0.0.1", 5432, "odoo")
+    out = capsys.readouterr().out
+    assert "res_company.sii_test #1, 2 (column gone)" in out and nz.NOT_RESTORED_TABLE in out
+    monkeypatch.setattr(common, "psql_scalar", lambda *a: "f")
+    common._name_not_restored("acme", "127.0.0.1", 5432, "odoo")
+    assert "OK" in capsys.readouterr().out
 
 
 def test_later_rows_are_read():

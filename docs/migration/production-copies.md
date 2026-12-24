@@ -82,10 +82,12 @@ cutover step, and nothing else ever runs it: no driver step, no start script, no
 - undoes the mail capture;
 - drops its record.
 
-Some rows are reported and left alone:
+Two kinds of rows need you:
 - **rows that did not exist in production**, recorded by a later run (typically a cron a migration step
   created). They stay off, and are named before the phrase is asked for, so you decide about each one;
-- **rows or columns that no longer exist.**
+- **values with no place any more**, because a migration moved their table, column or row. They are named after the
+  restore, and production's values are kept in the table `odwg_not_restored`. Set them where the new version
+  keeps them, then drop that table: it may hold passwords and keys.
 
 ## Keeping a migration from reaching the outside
 
