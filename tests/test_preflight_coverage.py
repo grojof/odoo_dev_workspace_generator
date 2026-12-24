@@ -158,6 +158,24 @@ def test_odoo_code_dropped_without_a_successor_only_warns():
     assert coverage.blocking == {}
 
 
+def test_a_module_marked_not_installable_is_missing_and_says_where(tmp_path, monkeypatch):
+    monkeypatch.setattr(MigrationEnv, "base_dir", str(tmp_path))
+    env = MigrationEnv(source="13.0", target="14.0")
+    custom, *others = preflight.coverage_sources(env, "14.0")
+    for path, manifest in ((custom / "acme_unported", "{'installable': False}"),
+                           # Odoo stops at the first directory of the name: this one is not used.
+                           (others[-1] / "acme_unported", "{'name': 'x'}"),
+                           (custom / "acme_ready", "{'name': 'x', 'depends': ['acme_unported']}")):
+        path.mkdir(parents=True)
+        (path / "__manifest__.py").write_text(manifest, encoding="utf-8")
+    coverage = preflight.gather_coverage(env, ["acme_unported", "acme_ready"],
+                                         authors={"acme_unported": "ACME", "acme_ready": "ACME"})
+    assert coverage.blocking == {"14.0": ["acme_unported"]}
+    assert coverage.unported == {"14.0": {"acme_unported": str(custom / "acme_unported")}}
+    assert coverage.customs == {"acme_ready"}
+    assert coverage.unmet == {"14.0": {"acme_ready": ["acme_unported"]}}
+
+
 def test_oca_and_vendor_code_still_blocks():
     env = MigrationEnv(source="13.0", target="14.0")
     coverage = preflight.gather_coverage(

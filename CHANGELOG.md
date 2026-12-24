@@ -31,6 +31,12 @@ All notable changes to this project are documented here. The format is based on
 - **The cutover gets the attachments added since the rehearsal.** The driver gave its working database the client's
   files only if it had none, so a second run in the same environment kept the first one's. The same happened
   after a copy cut short.
+- **A module that Odoo skips no longer passes for migrated.** Odoo ends a step well after skipping a module it
+  cannot load, so the module's migration scripts never ran and nothing said so. **If you migrated with 0.3.1 or
+  older, look for "Some modules have inconsistent states" in each step's log.** Now:
+  - the preflight and the driver count a module marked `installable: False`, as OCA leaves one nobody has ported,
+    as missing, before any step runs;
+  - a step that leaves `to upgrade` a module it could load fails, naming it.
 - The driver no longer stops when the source dump grants rights to a role this host does not have.
 
 ### Security

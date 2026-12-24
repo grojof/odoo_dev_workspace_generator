@@ -207,7 +207,8 @@ Yours is the promoted one, committed with your identity.
 
 ### Decisions about modules nobody will port
 
-When a module resolves nowhere and OpenUpgrade declares no successor, the preflight names it and stops. What
+When a module resolves nowhere and OpenUpgrade declares no successor, the preflight names it and stops. One
+whose manifest says `installable: False` counts as such: Odoo skips it and its data stays as it was. What
 follows is your decision: dropped, replaced or ported. Record it once in `decisions.json`; the preflight
 and the driver both honour it, and never over the sources
 ([running](running.md#when-a-module-has-no-code-anywhere-decisionsjson)).
