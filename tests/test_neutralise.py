@@ -105,6 +105,14 @@ def test_the_edi_demo_parameter_is_set_or_added_only_where_it_is_read():
     assert "'edi_mode'" in nz.EDI_PARAM_ERA and "to_regclass" in nz.EDI_PARAM_ERA
 
 
+def test_a_version_the_catalogue_was_not_read_against_is_never_clean():
+    assert f"{nz.UNREAD_VERSION} (missing)" in nz.guard_sql()
+    assert f"'{nz.UNREAD_VERSION}', '1', 'missing'" in nz.check_sql([nz.CATALOGUE[0]])
+    assert nz.severity(nz.UNREAD_VERSION) == "critical"
+    from odoo_dwg.models import WORKSPACE_VERSIONS
+    assert WORKSPACE_VERSIONS[-1] == f"{nz.NEWEST_MAJOR}.0"
+
+
 def test_a_missing_edi_demo_parameter_is_reported():
     crons = next(r for r in nz.CATALOGUE if r.id == "crons")
     assert "'edi-proxy-demo', '1', 'missing'" in nz.check_sql([crons])

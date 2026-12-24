@@ -195,6 +195,14 @@ SCHEMAS: dict[str, str] = {
     """,
 }
 
+SCHEMAS["20.0-era"] = COMMON + """
+        INSERT INTO ir_module_module (name, latest_version) VALUES ('base', '20.0.1.3');
+        CREATE TABLE payment_provider (id serial PRIMARY KEY, code varchar, is_live boolean);
+        INSERT INTO payment_provider (code, is_live) VALUES ('redsys', true), ('demo', false);
+"""
+# After Odoo Online's intermediate version, and after a version nobody has read yet.
+UNREAD = ("saas~20.2.1.3", "21.0.1.3")
+
 #: Per era, the rules its fixture arms: each must be seen, and then be quiet.
 EXPECTED: dict[str, set[str]] = {
     "12.0-era": {"sii-oca", "google-calendar-users", "queued-jobs"},
@@ -208,6 +216,7 @@ EXPECTED: dict[str, set[str]] = {
                  "my-edi-mode", "edi-proxy", "edi-proxy-my-gr", "cloud-storage",
                  "certificate-password", "certificate-key-password", "sms-twilio", "push-devices",
                  "iap"},
+    "20.0-era": {"payment-provider-live"},
 }
 
 #: After neutralising, per era, a query and the value it must return.
@@ -324,6 +333,15 @@ def main() -> int:
                 for query, expected in AFTER.get(label, []):
                     got = cluster.value(query, db)
                     check(f"{label}: {query[:70]}… = {expected!r}", got == expected, got)
+
+                for version in UNREAD if label == "20.0-era" else ():
+                    known = cluster.value("SELECT latest_version FROM ir_module_module WHERE name = 'base'", db)
+                    cluster.value(f"UPDATE ir_module_module SET latest_version = '{version}'; SELECT 1", db)
+                    check(f"a neutralised copy of {version}, which the catalogue does not know, is not called clean",
+                          _armed(cluster, db) == {neutralise.UNREAD_VERSION: 1}
+                          and neutralise.UNREAD_VERSION in cluster.sql(neutralise.guard_sql(), db).stderr,
+                          _armed(cluster, db))
+                    cluster.value(f"UPDATE ir_module_module SET latest_version = '{known}'; SELECT 1", db)
 
                 # What a module update and a migration step do on their own.
                 cluster.value("UPDATE ir_cron SET active = true WHERE id = 3; "

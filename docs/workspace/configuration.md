@@ -18,7 +18,7 @@ fails is reported with its field, and nothing is planned.
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
 | `name` | string | — (required) | Workspace/client id. Must match `^[a-z][a-z0-9_]{0,31}$` (filesystem- and PostgreSQL-safe). Reused for instance names and paths. |
-| `versions` | string[] | `["18.0"]` | Odoo versions to host. At least one; each must be exactly one of the supported `"12.0"` … `"19.0"` (not `"18"`). Deduplicated and ordered by major. |
+| `versions` | string[] | `["18.0"]` | Odoo versions to host. At least one; each must be exactly one of the supported `"12.0"` … `"20.0"` (not `"18"`). Deduplicated and ordered by major. |
 | `http_port_base` | int | `8069` | HTTP port of the lowest-major instance; higher majors get `+step` each. An integer from 1 to 64000. |
 | `db_host` | string | `127.0.0.1` | PostgreSQL host written into each `odoo.conf`: a host name or an IP address. |
 | `db_port` | int | `5432` | PostgreSQL port: an integer from 1 to 65535. |
@@ -32,13 +32,13 @@ The client's own repositories are not in the profile: the tool finds them on dis
 ## Development versions and interpreters
 
 A profile may name any version in the
-[support matrix](../reference/support-matrix.md) (12.0–19.0), which is the single place the Python range, the recommended
+[support matrix](../reference/support-matrix.md) (12.0–20.0), which is the single place the Python range, the recommended
 interpreter and the PostgreSQL floor per version are declared — with the source behind each one.
 
 Each instance's venv is built with an interpreter resolved against that matrix:
 
 - The host `python3` is used whenever it is inside the version's declared range. On Ubuntu 24.04 that is
-  3.12, which covers Odoo 15 through 19. Odoo 12 and 13 state no maximum, which is not evidence that a newer
+  3.12, which covers Odoo 15 through 20. Odoo 12 and 13 state no maximum, which is not evidence that a newer
   Python works (their pinned `gevent` does not build on 3.12), so for them the host is the default only up
   to the recommended 3.8.
 - When it is outside the range — an Odoo 14 instance on that same host, say, since 14 tops out at 3.10 —

@@ -12,7 +12,7 @@ settings can be given back exactly. Giving them back is a separate action the
 operator asks for; nothing here does it on its own.
 
 Each rule is guarded by the existence of what it touches, so one catalogue
-serves every version from 12.0 to 19.0. Where Odoo's own neutralisation deletes
+serves every version from 12.0 to 20.0. Where Odoo's own neutralisation deletes
 (push devices, cloud storage settings), a rule writes an inert value instead:
 deleted rows could not be given back. Pure: this module builds SQL; running
 it is ``system``'s job, or the migration driver's.
@@ -47,7 +47,7 @@ class Keep:
 #: are translated and edited, and a name match would keep the wrong cron alive.
 HOUSEKEEPING = (
     Keep("base.autovacuum_job",
-         "Odoo's own neutralisation keeps exactly this cron (odoo 16.0-19.0 "
+         "Odoo's own neutralisation keeps exactly this cron (odoo 16.0-20.0 "
          "odoo/addons/base/data/neutralize.sql); it vacuums internal data and calls nothing."),
     Keep("queue_job.ir_cron_autovacuum_queue_jobs",
          "Deletes old done jobs (OCA/queue queue_job/data/queue_data.xml); runs no job and "
@@ -138,7 +138,7 @@ PUSH_SINK = "https://neutralised.invalid/"
 
 #: What a copy must not do, and where each rule comes from.
 CATALOGUE: tuple[Rule, ...] = (
-    Rule("crons", _ODOO_NEUTRALIZE.format("16.0-19.0", "odoo/addons/base") + " (made reversible)",
+    Rule("crons", _ODOO_NEUTRALIZE.format("16.0-20.0", "odoo/addons/base") + " (made reversible)",
          "ir_cron", "ir.cron", f"t.active AND {_keep_ids()}", (("active", "false"),),
          label="cron_name"),
     Rule("queued-jobs", "OCA/queue 12.0 queue_job/job.py:20-24 (pending, enqueued and started "
@@ -154,13 +154,13 @@ CATALOGUE: tuple[Rule, ...] = (
          "field until 17.0)",
          "res_company", "res.company", "NOT coalesce(t.l10n_es_edi_test_env, false)",
          (("l10n_es_edi_test_env", "true"),), label="name"),
-    Rule("sii-odoo", _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/l10n_es_edi_sii"),
+    Rule("sii-odoo", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/l10n_es_edi_sii"),
          "res_company", "res.company", "NOT coalesce(t.l10n_es_sii_test_env, false)",
          (("l10n_es_sii_test_env", "true"),), label="name"),
-    Rule("ticketbai", _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/l10n_es_edi_tbai"),
+    Rule("ticketbai", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/l10n_es_edi_tbai"),
          "res_company", "res.company", "NOT coalesce(t.l10n_es_tbai_test_env, false)",
          (("l10n_es_tbai_test_env", "true"),), label="name"),
-    Rule("verifactu-odoo", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/l10n_es_edi_verifactu"),
+    Rule("verifactu-odoo", _ODOO_NEUTRALIZE.format("17.0-20.0", "addons/l10n_es_edi_verifactu"),
          "res_company", "res.company", "NOT coalesce(t.l10n_es_edi_verifactu_test_environment, false)",
          (("l10n_es_edi_verifactu_test_environment", "true"),), label="name"),
     Rule("verifactu-oca", _OCA_ES.format("14.0, 15.0, 16.0, 17.0, 18.0",
@@ -176,18 +176,18 @@ CATALOGUE: tuple[Rule, ...] = (
          "ir_config_parameter", "ir.config_parameter",
          f"{_param(EDI_DEMO_PARAM)} AND t.value = 'prod'", (("value", "'true'"),),
          requires=("key",), label="key"),
-    Rule("edi-proxy-my-gr", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/l10n_my_edi") + "; "
-         + _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/l10n_gr_edi_e_invoo"),
+    Rule("edi-proxy-my-gr", _ODOO_NEUTRALIZE.format("17.0-20.0", "addons/l10n_my_edi") + "; "
+         + _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/l10n_gr_edi_e_invoo"),
          "account_edi_proxy_client_user", "account_edi_proxy_client.user",
          "t.active AND t.proxy_type IN ('l10n_my_edi', 'l10n_gr_edi')",
          (("active", "false"),), requires=("proxy_type",)),
-    Rule("my-edi-mode", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/l10n_my_edi"),
+    Rule("my-edi-mode", _ODOO_NEUTRALIZE.format("17.0-20.0", "addons/l10n_my_edi"),
          "res_company", "res.company", "t.l10n_my_edi_mode IS DISTINCT FROM 'test'",
          (("l10n_my_edi_mode", "'test'"),), label="name"),
-    Rule("gr-edi", _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/l10n_gr_edi"),
+    Rule("gr-edi", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/l10n_gr_edi"),
          "res_company", "res.company", "NOT coalesce(t.l10n_gr_edi_test_env, false)",
          (("l10n_gr_edi_test_env", "true"),), label="name"),
-    Rule("edi-proxy", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/account_edi_proxy_client"),
+    Rule("edi-proxy", _ODOO_NEUTRALIZE.format("17.0-20.0", "addons/account_edi_proxy_client"),
          "account_edi_proxy_client_user", "account_edi_proxy_client.user",
          "t.edi_mode = 'prod' AND t.proxy_type NOT IN ('l10n_my_edi', 'l10n_gr_edi')",
          (("edi_mode", "CASE WHEN t.proxy_type IN ('l10n_it_edi', 'peppol', 'nemhandel', "
@@ -195,6 +195,9 @@ CATALOGUE: tuple[Rule, ...] = (
     Rule("payment-provider", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/payment"),
          "payment_provider", "payment.provider", "t.state NOT IN ('test', 'disabled')",
          (("state", "'disabled'"),), label="code"),
+    # 20.0 has no ``state``: a provider is live, or its payments are simulated.
+    Rule("payment-provider-live", _ODOO_NEUTRALIZE.format("20.0", "addons/payment"),
+         "payment_provider", "payment.provider", "t.is_live", (("is_live", "false"),), label="code"),
     Rule("payment-acquirer-state", "odoo 13.0-15.0 addons/payment/models/payment_acquirer.py "
          "(state: disabled/enabled/test)", "payment_acquirer", "payment.acquirer",
          "t.state NOT IN ('test', 'disabled')", (("state", "'disabled'"),), label="provider"),
@@ -202,14 +205,14 @@ CATALOGUE: tuple[Rule, ...] = (
          "(environment: test/prod; toggle_environment_value)", "payment_acquirer",
          "payment.acquirer", "t.environment = 'prod'", (("environment", "'test'"),),
          label="provider"),
-    Rule("delivery-environment", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/delivery"),
+    Rule("delivery-environment", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/delivery"),
          "delivery_carrier", "delivery.carrier", "t.prod_environment",
          (("prod_environment", "false"),)),
-    Rule("delivery-external", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/delivery"),
+    Rule("delivery-external", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/delivery"),
          "delivery_carrier", "delivery.carrier",
          "t.active AND t.delivery_type NOT IN ('fixed', 'base_on_rule')",
          (("active", "false"),), requires=("delivery_type",)),
-    Rule("oauth", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/auth_oauth"),
+    Rule("oauth", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/auth_oauth"),
          "auth_oauth_provider", "auth.oauth.provider", "t.enabled", (("enabled", "false"),)),
     Rule("google-calendar-users", "odoo 12.0-14.0 addons/google_calendar/models/res_users.py "
          "(the tokens live on res_users until 14.0)",
@@ -221,12 +224,12 @@ CATALOGUE: tuple[Rule, ...] = (
          "google_calendar_credentials", "google.calendar.credentials",
          "t.calendar_rtoken IS NOT NULL OR t.calendar_token IS NOT NULL",
          (("calendar_rtoken", "NULL"), ("calendar_token", "NULL"), ("synchronization_stopped", "true"))),
-    Rule("google-calendar-settings", _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/google_calendar"),
+    Rule("google-calendar-settings", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/google_calendar"),
          "res_users_settings", "res.users.settings", "t.google_calendar_rtoken IS NOT NULL OR "
          "t.google_calendar_token IS NOT NULL",
          (("google_calendar_rtoken", "NULL"), ("google_calendar_token", "NULL"),
           ("google_synchronization_stopped", "true"))),
-    Rule("microsoft-calendar-users", _ODOO_NEUTRALIZE.format("16.0-19.0",
+    Rule("microsoft-calendar-users", _ODOO_NEUTRALIZE.format("16.0-20.0",
                                                              "addons/microsoft_calendar"),
          "res_users", "res.users", "t.microsoft_calendar_token IS NOT NULL OR "
          "t.microsoft_calendar_rtoken IS NOT NULL",
@@ -238,24 +241,24 @@ CATALOGUE: tuple[Rule, ...] = (
          "microsoft_calendar_credentials", "microsoft.calendar.credentials",
          "t.calendar_sync_token IS NOT NULL",
          (("calendar_sync_token", "NULL"), ("synchronization_stopped", "true"))),
-    Rule("microsoft-calendar-settings", _ODOO_NEUTRALIZE.format("18.0-19.0",
+    Rule("microsoft-calendar-settings", _ODOO_NEUTRALIZE.format("18.0-20.0",
                                                                 "addons/microsoft_calendar"),
          "res_users_settings", "res.users.settings", "t.microsoft_calendar_sync_token IS NOT NULL",
          (("microsoft_calendar_sync_token", "NULL"), ("microsoft_synchronization_stopped",
                                                       "true"))),
-    Rule("webhooks", _ODOO_NEUTRALIZE.format("17.0-19.0", "odoo/addons/base"),
+    Rule("webhooks", _ODOO_NEUTRALIZE.format("17.0-20.0", "odoo/addons/base"),
          "ir_act_server", "ir.actions.server",
          "t.state = 'webhook' AND t.webhook_url IS DISTINCT FROM 'neutralised: webhook disabled'",
          (("webhook_url", "'neutralised: webhook disabled'"),), requires=("state",),
          label="name"),
-    Rule("iap", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/iap"),
+    Rule("iap", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/iap"),
          "iap_account", "iap.account", "t.account_token NOT LIKE '%+disabled'",
-         # A token longer than 33 characters is replaced whole, as 17.0-19.0 do.
+         # A token longer than 33 characters is replaced whole, as 17.0-20.0 do.
          (("account_token", "CASE WHEN length(t.account_token) <= 33 THEN "
                             "regexp_replace(t.account_token, '(\\+.*)?$', '+disabled') "
                             "ELSE 'dummy_value+disabled' END"),),
          label="service_name"),
-    Rule("web-push-keys", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/mail")
+    Rule("web-push-keys", _ODOO_NEUTRALIZE.format("17.0-20.0", "addons/mail")
          + " (deleted there, emptied here: Odoo makes new keys)",
          "ir_config_parameter", "ir.config_parameter",
          _params("mail.web_push_vapid_private_key", "mail.web_push_vapid_public_key",
@@ -265,11 +268,11 @@ CATALOGUE: tuple[Rule, ...] = (
          "devices; here their endpoint goes nowhere)",
          "mail_partner_device", "mail.partner.device", f"t.endpoint <> '{PUSH_SINK}'",
          (("endpoint", f"'{PUSH_SINK}'"),)),
-    Rule("push-devices", "odoo 18.0-19.0 addons/mail/models/mail_push_device.py (Odoo deletes the "
+    Rule("push-devices", "odoo 18.0-20.0 addons/mail/models/mail_push_device.py (Odoo deletes the "
          "devices; here their endpoint goes nowhere)",
          "mail_push_device", "mail.push.device", f"t.endpoint <> '{PUSH_SINK}'",
          (("endpoint", f"'{PUSH_SINK}'"),)),
-    Rule("cloud-storage", "; ".join(_ODOO_NEUTRALIZE.format("18.0-19.0", f"addons/{m}") for m in
+    Rule("cloud-storage", "; ".join(_ODOO_NEUTRALIZE.format("18.0-20.0", f"addons/{m}") for m in
                                     ("cloud_storage", "cloud_storage_azure", "cloud_storage_google"))
          + " (deleted there, emptied here)",
          "ir_config_parameter", "ir.config_parameter",
@@ -279,13 +282,13 @@ CATALOGUE: tuple[Rule, ...] = (
                  "cloud_storage_google_bucket_name", "cloud_storage_google_account_info")
          + " AND t.value <> ''",
          (("value", "''"),), requires=("key",), label="key"),
-    Rule("certificate-password", _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/certificate"),
+    Rule("certificate-password", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/certificate"),
          "certificate_certificate", "certificate.certificate", "t.pkcs12_password IS NOT NULL",
          (("pkcs12_password", "'dummy'"),), label="name"),
-    Rule("certificate-key-password", _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/certificate"),
+    Rule("certificate-key-password", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/certificate"),
          "certificate_key", "certificate.key", "t.password IS NOT NULL",
          (("password", "'dummy'"),), label="name"),
-    Rule("sms-twilio", _ODOO_NEUTRALIZE.format("18.0-19.0", "addons/sms_twilio"),
+    Rule("sms-twilio", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/sms_twilio"),
          "res_company", "res.company", "t.sms_twilio_auth_token IS NOT NULL",
          (("sms_twilio_auth_token", "'dummytoken'"),), label="name"),
     # 12.0-15.0 send a mail through the server its message names even when it is
@@ -296,17 +299,17 @@ CATALOGUE: tuple[Rule, ...] = (
          "t.mail_server_id IS NOT NULL AND EXISTS (SELECT 1 FROM mail_mail m WHERE "
          "m.mail_message_id = t.id AND m.state IN ('outgoing', 'exception'))",
          (("mail_server_id", "NULL"),)),
-    Rule("mail-template-server", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/mail"),
+    Rule("mail-template-server", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/mail"),
          "mail_template", "mail.template", "t.mail_server_id IS NOT NULL",
          (("mail_server_id", "NULL"),)),
-    Rule("website-domain", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/website"),
+    Rule("website-domain", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/website"),
          "website", "website", "t.domain IS NOT NULL", (("domain", "NULL"),), label="name"),
-    Rule("website-cdn", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/website"),
+    Rule("website-cdn", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/website"),
          "website", "website", "t.cdn_activated", (("cdn_activated", "false"),), label="name"),
-    Rule("neutralised-banner", _ODOO_NEUTRALIZE.format("16.0-19.0", "addons/web"),
+    Rule("neutralised-banner", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/web"),
          "ir_ui_view", "ir.ui.view", "t.key = 'web.neutralize_banner' AND NOT t.active",
          (("active", "true"),), requires=("key",), label="key"),
-    Rule("peppol-mode", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/account_peppol"),
+    Rule("peppol-mode", _ODOO_NEUTRALIZE.format("17.0-20.0", "addons/account_peppol"),
          "ir_config_parameter", "ir.config_parameter",
          f"{_param(PEPPOL_MODE_PARAM)} AND t.value IS DISTINCT FROM 'demo'", (("value", "'demo'"),),
          requires=("key",), label="key"),
@@ -321,7 +324,7 @@ CATALOGUE: tuple[Rule, ...] = (
          (("value", "regexp_replace(md5(random()::text || clock_timestamp()::text), "
                     "'(.{8})(.{4})(.{4})(.{4})(.{12})', '\\1-\\2-\\3-\\4-\\5')"),),
          requires=("key",), label="key", once=True),
-    Rule("neutralised-flag", _ODOO_NEUTRALIZE.format("16.0-19.0", "odoo/addons/base"),
+    Rule("neutralised-flag", _ODOO_NEUTRALIZE.format("16.0-20.0", "odoo/addons/base"),
          "ir_config_parameter", "ir.config_parameter",
          f"{_param('database.is_neutralized')} AND t.value IS DISTINCT FROM 'True'",
          (("value", "'True'"),), requires=("key",), label="key"),
@@ -336,7 +339,8 @@ SEVERITY: dict[str, str] = {
     "ticketbai-oca": "critical", "edi-proxy-demo": "critical", "edi-proxy-my-gr": "critical",
     "my-edi-mode": "critical", "gr-edi": "critical",
     "edi-proxy": "critical", "peppol-mode": "critical",
-    "payment-provider": "critical", "payment-acquirer-state": "critical",
+    "payment-provider": "critical", "payment-provider-live": "critical",
+    "payment-acquirer-state": "critical",
     "payment-acquirer-environment": "critical",
     "delivery-environment": "high", "delivery-external": "high", "oauth": "high",
     "google-calendar-users": "high", "google-calendar-settings": "high",
@@ -353,16 +357,16 @@ SEVERITY: dict[str, str] = {
 
 
 def severity(rule_id: str) -> str:
-    return SEVERITY[rule_id]
+    return "critical" if rule_id == UNREAD_VERSION else SEVERITY[rule_id]
 
 
 INSERTS: tuple[Insert, ...] = (
-    Insert("neutralised-flag-insert", _ODOO_NEUTRALIZE.format("16.0-19.0", "odoo/addons/base"),
+    Insert("neutralised-flag-insert", _ODOO_NEUTRALIZE.format("16.0-20.0", "odoo/addons/base"),
            "database.is_neutralized", "True"),
     # Absent means production on 14.0-16.0; 16.0's neutralize.sql inserts it.
     Insert("edi-proxy-demo-insert", _ODOO_NEUTRALIZE.format("16.0", "addons/account_edi_proxy_client"),
            EDI_DEMO_PARAM, "true", when=EDI_PARAM_ERA),
-    Insert("peppol-mode-insert", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/account_peppol"),
+    Insert("peppol-mode-insert", _ODOO_NEUTRALIZE.format("17.0-20.0", "addons/account_peppol"),
            PEPPOL_MODE_PARAM, "demo", when=PEPPOL_INSTALLED),
 )
 
@@ -484,8 +488,20 @@ _EDI_PARAM_MISSING = (
     f"{EDI_PARAM_ERA} AND NOT EXISTS (SELECT 1 FROM ir_config_parameter "
     f"WHERE key = '{EDI_DEMO_PARAM}' AND value <> 'prod')"
 )
+#: The newest version whose sources the catalogue was read against. An intermediate one after it
+#: (``saas~20.2``, on Odoo Online) is newer.
+NEWEST_MAJOR = 20
+#: What the check says of a newer database: its columns may have other names, as ``payment_provider``'s in
+#: 20.0, and a rule that finds none is skipped.
+UNREAD_VERSION = "version-not-in-catalogue"
+_UNREAD_VERSION = (
+    "EXISTS (SELECT 1 FROM ir_module_module WHERE name = 'base' AND "
+    "substring(latest_version from '[0-9]+')::integer + (latest_version LIKE 'saas~%')::integer "
+    f"> {NEWEST_MAJOR})"
+)
 #: Parameters whose absence is production, by the rule that covers them once they exist.
 _MISSING = (
+    (UNREAD_VERSION, _UNREAD_VERSION),
     ("edi-proxy-demo", _EDI_PARAM_MISSING),
     ("peppol-mode", f"{PEPPOL_INSTALLED} AND NOT EXISTS (SELECT 1 FROM ir_config_parameter "
                     f"WHERE key = '{PEPPOL_MODE_PARAM}')"),

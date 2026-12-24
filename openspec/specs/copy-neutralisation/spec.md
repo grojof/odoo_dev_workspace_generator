@@ -57,7 +57,7 @@ SHALL be added, and its absence SHALL be reported as something that can act. A r
 SHALL choose its rows before the first change.
 
 A rule SHALL apply only where its tables and the columns it reads and writes exist in the database at hand,
-so that one catalogue serves every version from 12.0 to 19.0. A rule that does not apply SHALL be reported as
+so that one catalogue serves every version from 12.0 to 20.0. A rule that does not apply SHALL be reported as
 not applicable, not as done. The column a rule names its rows by is not one of them: a table without it is
 still neutralised, and its rows are named by id. Where Odoo's own neutralisation deletes a row or a value, a
 rule SHALL write an inert value instead, recorded like every other change, so that a restore gives it back.
@@ -69,12 +69,12 @@ The catalogue SHALL cover at least:
 | Crons | Every cron except a declared allowlist of housekeeping crons, each allowlisted by external identifier with the reason it is safe |
 | Mail | Through the mail capture; on 12.0–15.0 the mail server a queued mail's message names is cleared, since those versions send through it even when archived |
 | Queued jobs | Held so that no job runner executes them |
-| Tax and EDI | Odoo's Spanish EDI test environment (`l10n_es_edi_test_env`, 14.0–17.0), its SII and TicketBAI test environments (18.0–19.0) and VERI\*FACTU's (17.0–19.0); the OCA Spanish SII disabled and in test mode, for `l10n_es_aeat_sii` (12.0) and `l10n_es_aeat_sii_oca` (13.0 onwards); OCA VERI\*FACTU and TicketBAI in test mode; the EDI proxy out of production (its `edi_mode`, or on 14.0–16.0 its `account_edi_proxy_client.demo` parameter), the Malaysian and Greek EDI included; Peppol's mode in demo |
-| Payment | Providers or acquirers out of production state |
+| Tax and EDI | Odoo's Spanish EDI test environment (`l10n_es_edi_test_env`, 14.0–17.0), its SII and TicketBAI test environments (18.0–20.0) and VERI\*FACTU's (17.0–20.0); the OCA Spanish SII disabled and in test mode, for `l10n_es_aeat_sii` (12.0) and `l10n_es_aeat_sii_oca` (13.0 onwards); OCA VERI\*FACTU and TicketBAI in test mode; the EDI proxy out of production (its `edi_mode`, or on 14.0–16.0 its `account_edi_proxy_client.demo` parameter), the Malaysian and Greek EDI included; Peppol's mode in demo |
+| Payment | Providers or acquirers out of production state (from 20.0 on, not live) |
 | Delivery | Carriers out of production environment |
-| Accounts and calendars | OAuth providers disabled; Google and Microsoft calendar synchronisation stopped, in every table their tokens lived in from 12.0 to 19.0 |
+| Accounts and calendars | OAuth providers disabled; Google and Microsoft calendar synchronisation stopped, in every table their tokens lived in from 12.0 to 20.0 |
 | Webhooks | Webhook server actions disabled |
-| IAP | Accounts disabled; a token longer than 33 characters replaced whole, as Odoo 17.0–19.0 do |
+| IAP | Accounts disabled; a token longer than 33 characters replaced whole, as Odoo 17.0–20.0 do |
 | Push, storage, secrets | Web push keys emptied and devices' endpoints pointed nowhere; cloud storage settings emptied; certificate, private key and Twilio passwords replaced |
 | Identity | `web.base.url` pointed at the local instance and unfrozen; a new `database.uuid`; `database.is_neutralized` set |
 
@@ -83,6 +83,12 @@ The catalogue SHALL cover at least:
 - **WHEN** a 12.0 database, which has `payment_acquirer` and no `payment_provider`, is neutralised
 - **THEN** the payment rule applies to `payment_acquirer`, and the rules for tables 12.0 does not have are
   reported as not applicable
+
+#### Scenario: A live payment provider on 20.0
+
+- **WHEN** a 20.0 database, whose `payment_provider` has `is_live` and no `state`, has a live provider and is
+  neutralised
+- **THEN** no provider is live, and a restore gives back the ones that were
 
 #### Scenario: The OCA SII after the module was renamed
 
@@ -117,6 +123,9 @@ still act on the outside:
 - whether mail can leave;
 - a `web.base.url` that is not local.
 
+It SHALL also report, as something that can act, a database of a version newer than the last one the catalogue was
+read against: a rule whose column has another name there is skipped, so finding nothing proves nothing.
+
 It SHALL state a verdict. It SHALL issue no statement that writes. It SHALL be available as
 `odoo-dwg neutralise check --database X`, exiting zero when nothing can act, non-zero when something can,
 and 2 when it could not tell.
@@ -125,6 +134,11 @@ and 2 when it could not tell.
 
 - **WHEN** the check is run on a restored production dump that was never neutralised
 - **THEN** it lists what can act, exits non-zero, and names the menu action that neutralises it
+
+#### Scenario: A version nobody has read yet
+
+- **WHEN** the check is run on a neutralised database of 21.0, or of Odoo Online's `saas~20.2`
+- **THEN** it names `version-not-in-catalogue` and exits non-zero
 
 #### Scenario: A neutralised copy
 

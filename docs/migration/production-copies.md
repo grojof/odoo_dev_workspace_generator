@@ -39,8 +39,8 @@ then applies a catalogue of rules:
 | Push, storage, secrets | On 17.0+: web push keys and cloud storage settings are emptied, push devices point at a host that never resolves, certificate, private key and Twilio passwords are replaced |
 | Identity | `web.base.url` points at the local instance and is unfrozen, the copy gets its own `database.uuid`, and `database.is_neutralized` is set, so 16.0+ shows its banner |
 
-Each rule acts only where its table and columns exist, so one catalogue serves 12.0 to 19.0. Each rule
-cites its source: Odoo's own `data/neutralize.sql` (16.0–19.0) or the OCA file it reads.
+Each rule acts only where its table and columns exist, so one catalogue serves 12.0 to 20.0. Each rule
+cites its source: Odoo's own `data/neutralize.sql` (16.0–20.0) or the OCA file it reads.
 `python tools/verify_neutralise_sources.py` re-derives those citations, and lists every official
 `neutralize.sql` the catalogue does not cover yet.
 
@@ -48,7 +48,7 @@ The differences from Odoo's own `odoo-bin neutralize` are the point:
 
 | | Odoo's `odoo-bin neutralize` | Neutralise a database |
 |---|---|---|
-| Available from | 16.0 only | 12.0 to 19.0 |
+| Available from | 16.0 only | 12.0 to 20.0 |
 | Reversible | No: it replaces secrets and deletes push devices, keys and settings | Yes: it deletes nothing. Where Odoo deletes, it writes an inert value. Every value it changes (row, column, before, after) is recorded in a table inside the database before the change |
 | Survives dump, restore and each migration step | — | Yes, the record does |
 
@@ -70,6 +70,10 @@ nothing. Exit codes:
 - `0`: nothing can act;
 - `1`: something can;
 - `2`: it could not tell.
+
+`version-not-in-catalogue` means the database is newer than the last version these rules were checked against (20.0;
+also Odoo Online's intermediate ones after it, such as `saas~20.2`). Neutralising it turns off what the rules find,
+but they may miss something: do not take it for safe.
 
 A database with no active mail server falls back to its configuration file's `smtp_server`. That is said,
 not counted as armed: the tool's own configurations point it at the capture.

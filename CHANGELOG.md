@@ -9,10 +9,15 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - **Add a client's repository to a workspace** from the menu: each version on its branch, with its submodules.
 - **Add OCA repositories to a workspace** from the menu.
+- **Odoo 20.0 in workspaces**, with Python 3.12 to 3.14 and PostgreSQL 16. Migrations still end at 19.0: OpenUpgrade
+  has not done 20.0.
 - **Workspaces on OCB.** A new workspace asks for official Odoo or OCB, and *Change between Odoo and OCB* changes it.
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed
+- **Neutralising a 20.0 copy turns off its payment providers.** 20.0 changed the column that says a provider is live;
+  the copy was called clean with Stripe or Redsys charging. A database newer than 20.0 is no longer called clean.
+  **If you neutralised a copy of 20.0, neutralise it again.**
 - **Migrations say what happens to modules that stop being Odoo's.** Coverage said OpenUpgrade removes them, and it
   does not: `account_bank_statement_import`, in most databases with Accounting, ended installed without code. Now it
   names the OCA repository that has it, and the end of the chain names what is left and how to retire it.
