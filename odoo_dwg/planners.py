@@ -1553,7 +1553,12 @@ def plan_intake_restore(env: MigrationEnv, dump: Path, reference: str) -> list[C
     ``--no-owner --no-acl``: the client's roles are not this host's. The errors go
     to a file and do not stop the plan — ``pg_restore`` exits non-zero for any
     ignored error — because each one is classified afterwards, and one of no known
-    class becomes a finding rather than passing over."""
+    class becomes a finding rather than passing over.
+
+    A restore that did not reach the end is another matter: killed, or given a cut
+    dump, it leaves every table and no rows. ``pg_restore`` counts the errors it
+    ignored in its last line, and only when it finishes, so a failure without that
+    line removes the database this plan has just created and stops."""
     if not DB_NAME_RE.fullmatch(reference):
         raise ValueError(tf("Invalid database name: {}", reference))
     stderr = intake_restore_stderr(env)
@@ -1564,8 +1569,12 @@ def plan_intake_restore(env: MigrationEnv, dump: Path, reference: str) -> list[C
         Command(tf("Create database {}", reference),
                 f"createdb {_pg(env)} -T template0 -E UTF8 {q(reference)}"),
         Command(tf("Restore {} into {} (errors kept in {})", str(dump), reference, str(stderr)),
-                f"pg_restore {_pg(env)} --no-owner --no-acl -j 4 -d {q(reference)} "
-                f"{q(str(dump))} 2> {q(str(stderr))} || true"),
+                f"LC_ALL=C pg_restore {_pg(env)} --no-owner --no-acl -j 4 -d {q(reference)} "
+                f"{q(str(dump))} 2> {q(str(stderr))} "
+                f"|| tail -n 1 {q(str(stderr))} | grep -q 'errors ignored on restore' "
+                f"|| {{ tail -n 5 {q(str(stderr))} >&2; "
+                f"echo {q(f'The restore did not finish: {reference} is removed.')} >&2; "
+                f"dropdb {_pg(env)} --force {q(reference)}; exit 1; }}"),
     ]
 
 
@@ -1718,7 +1727,10 @@ def plan_uninstall_rehearsal(env: MigrationEnv, copy: str, scratch: str,
             f"mkdir -p {q(str(data / 'filestore'))} && "
             f"if [ -d {q(str(data / 'filestore' / reference))} ] && "
             f"[ ! -e {q(str(data / 'filestore' / scratch))} ]; then "
-            f"cp -al {q(str(data / 'filestore' / reference))} "
+            # Under another name until it is whole: a store cut short must not look given.
+            f"cp -alf {q(str(data / 'filestore' / reference))} -T "
+            f"{q(str(data / 'filestore' / f'{scratch}.odwg-part'))} && "
+            f"mv {q(str(data / 'filestore' / f'{scratch}.odwg-part'))} "
             f"{q(str(data / 'filestore' / scratch))}; fi",
         ),
         Command(

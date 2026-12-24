@@ -174,6 +174,23 @@ class RestoreError:
     command: str = ""
 
 
+#: A table or a view in ``pg_restore -l``: ``215; 1259 16385 TABLE public res_users odoo``. Not its
+#: data, nor what is said of it (``COMMENT public TABLE res_users``).
+_TOC_RELATION_RE = re.compile(r"^\d+; \d+ \d+ (?:TABLE|(?:MATERIALIZED )?VIEW) (?!DATA |ATTACH )", re.M)
+
+#: The same relations in a database: those of extensions are not in a dump.
+RELATIONS_SQL = (
+    "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname <> 'information_schema' "
+    "AND n.nspname NOT LIKE 'pg\\_%' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE "
+    "d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')")
+
+
+def relations_in_toc(toc: str) -> int:
+    """How many tables and views a dump's table of contents holds."""
+    return len(_TOC_RELATION_RE.findall(toc))
+
+
 def parse_restore_errors(stderr: str) -> list[RestoreError]:
     """Every ``pg_restore: error:`` with the ``Command was:`` that caused it."""
     errors: list[RestoreError] = []

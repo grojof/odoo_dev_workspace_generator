@@ -24,6 +24,14 @@ All notable changes to this project are documented here. The format is based on
 - The documentation said OpenSnitch only sees its own distribution. It filters every one that is running.
 - **The demo seed sees its database on a server with many.** `grep -q` stopped reading at the match, and the script
   could take that for "it does not exist": `createdb` then failed instead of the message that says what to do.
+- **A client dump whose restore is cut short is no longer taken for a whole one.** If `pg_restore` was killed or the
+  dump was incomplete, the reference had every table and no rows, and the step ended well. It now fails and removes
+  that database. The count of restored tables was compared with twice the real number, so its warning always
+  showed; it now compares tables and views, and a difference is a high-severity finding.
+- **The cutover gets the attachments added since the rehearsal.** The driver gave its working database the client's
+  files only if it had none, so a second run in the same environment kept the first one's. The same happened
+  after a copy cut short.
+- The driver no longer stops when the source dump grants rights to a role this host does not have.
 
 ### Security
 - **Classifying a client's add-ons archive no longer runs what its repositories name.** Git obeys the configuration

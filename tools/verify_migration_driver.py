@@ -670,17 +670,21 @@ def main() -> int:
         check("a copy gets the reference's filestore by hard links, and its new files stay its own",
               same_inode and not (store / "new-in-the-copy").exists())
 
-        # The driver's own: the working database gets the same hard links, once.
+        # The driver's own: the working database gets the same hard links at every restore, over
+        # what an earlier run left: files a step added stay, and those the client has added since come.
         give = templates._render_driver_filestore(env)
+        working = env.data_dir / "filestore" / "migration_12_to_18" / "ab" / "abcd"
         run = subprocess.run(
             ["bash", "-c", 'set -euo pipefail\ndie() { echo "[fail] $1" >&2; exit 1; }\n'
-             f'DB=migration_12_to_18\n{give}give_filestore\ngive_filestore\n'],
+             f'DB=migration_12_to_18\n{give}give_filestore\n'
+             f'echo own > {working}-of-a-step; echo later > {store}/later; give_filestore\n'],
             capture_output=True, text=True)
-        working = env.data_dir / "filestore" / "migration_12_to_18" / "ab" / "abcd"
-        check("the driver gives the working database the reference's files by hard links, once",
+        check("the driver gives the working database the reference's files by hard links",
               run.returncode == 0 and working.exists()
-              and working.stat().st_ino == (store / "abcd").stat().st_ino
-              and run.stdout.count("[filestore]") == 1, run.stdout + run.stderr)
+              and working.stat().st_ino == (store / "abcd").stat().st_ino, run.stdout + run.stderr)
+        check("and again at the next restore, with those added since and the steps' own kept",
+              (working.parent / "later").exists() and Path(f"{working}-of-a-step").exists()
+              and not Path(f"{store}/abcd-of-a-step").exists(), run.stdout + run.stderr)
 
     # --- the operator's SQL around a step ----------------------------------------
     # Before the step, and after it succeeds but before its checkpoint, so the
