@@ -40,14 +40,15 @@ mail capture (Mailpit)?*. Running it again is safe:
 - the tool's own rules are rewritten, and yours are never touched.
 
 `provision check` reports both. It shows a warning if OpenSnitch is not running, or if its configuration has
-drifted from the hardened values below.
+drifted from the hardened values below, or if Mailpit is older than the version below. To update it, apply the mail
+capture again: the messages it holds are kept.
 
 ### What gets installed
 
 | Component | Version | From | Verified by |
 |---|---|---|---|
 | OpenSnitch daemon + UI | 1.8.0 | the project's GitHub release (Ubuntu's archive has 1.5.8) | SHA-512 from the release's maintainer-signed `readme.txt.asc` |
-| Mailpit | 1.31.2 | the project's GitHub release | SHA-256 digest GitHub records for the asset (Mailpit publishes no checksum file) |
+| Mailpit | 1.35.1 | the project's GitHub release | SHA-256 digest GitHub records for the asset (Mailpit publishes no checksum file) |
 
 The pins live in `odoo_dwg/egress.py`. Check them with `python tools/verify_egress_pins.py` (see
 [Keeping the versions current](#keeping-the-versions-current)).

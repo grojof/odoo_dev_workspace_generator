@@ -275,7 +275,12 @@ def test_readiness_rows_for_egress_and_mail():
     assert state == "WARN" and "DefaultAction: 'allow'" in detail
     stopped = _facts(opensnitch_version="1.8.0-1", opensnitch_active=False)
     assert _row(stopped, "Outbound firewall")[0] == "WARN"
-    assert _row(_facts(mailpit_version="1.31.2", mailpit_active=True), "Mail capture")[0] == "OK"
+    assert _row(_facts(mailpit_version=egress.MAILPIT_VERSION, mailpit_active=True), "Mail capture")[0] == "OK"
+    assert _row(_facts(mailpit_version="99.0.0", mailpit_active=True), "Mail capture")[0] == "OK"
+    # 1.9.0 is older than 1.35.1: numbers, not text.
+    for old in ("1.31.2", "1.9.0"):
+        state, detail = _row(_facts(mailpit_version=old, mailpit_active=True), "Mail capture")
+        assert state == "WARN" and egress.MAILPIT_VERSION in detail
 
 
 # --- turning off and uninstalling ---------------------------------------------

@@ -166,6 +166,11 @@ def _opensnitch_deviations(wsl: bool) -> list[str]:
         return [tf("config: not valid JSON")]
 
 
+def _older(installed: str, pinned: str) -> bool:
+    """An operator's own newer version is not older than the pin."""
+    return [int(n) for n in installed.split(".")] < [int(n) for n in pinned.split(".")]
+
+
 def _egress_rows(facts: ProvisionFacts) -> list[tuple[str, str, str]]:
     rows: list[tuple[str, str, str]] = []
     # "Outbound firewall" everywhere else in the UI; this row said "Egress".
@@ -184,6 +189,10 @@ def _egress_rows(facts: ProvisionFacts) -> list[tuple[str, str, str]]:
     label = tf("Mail capture — Mailpit (optional)")
     if not facts.mailpit_version:
         rows.append(("INFO", label, tf("not installed")))
+    elif facts.mailpit_active and _older(facts.mailpit_version, egress.MAILPIT_VERSION):
+        rows.append(("WARN", label,
+                     tf("{} running, older than {}: apply the mail capture again to update it",
+                        facts.mailpit_version, egress.MAILPIT_VERSION)))
     elif facts.mailpit_active:
         rows.append(("OK", label,
                      tf("{} running — SMTP 127.0.0.1:1025, UI :8025", facts.mailpit_version)))

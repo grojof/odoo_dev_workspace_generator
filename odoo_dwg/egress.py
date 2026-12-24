@@ -32,11 +32,11 @@ OPENSNITCH_PACKAGES: tuple[tuple[str, str], ...] = (
 
 # Mailpit publishes no checksum file and no attestation; the SHA-256 is the digest
 # GitHub records for the release asset (API: assets[].digest).
-MAILPIT_VERSION = "1.31.2"
+MAILPIT_VERSION = "1.35.1"
 MAILPIT_URL = (
-    "https://github.com/axllent/mailpit/releases/download/v1.31.2/mailpit-linux-amd64.tar.gz"
+    "https://github.com/axllent/mailpit/releases/download/v1.35.1/mailpit-linux-amd64.tar.gz"
 )
-MAILPIT_SHA256 = "397a14cad03ae34d7c5f13215fd24971fed5ce48bf4237554829b0a10d4306ad"
+MAILPIT_SHA256 = "f4c0d62fcb32faa9747037990dc7667a255224055c9ed482511448fd85e94e20"
 MAILPIT_BINARY = "/usr/local/bin/mailpit"
 MAILPIT_UNIT = "/etc/systemd/system/mailpit.service"
 # Captured mail survives restarts; Mailpit prunes to its default message limit.
