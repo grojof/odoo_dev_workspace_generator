@@ -41,6 +41,13 @@ def test_it_does_nothing_without_openupgrade_13_columns():
     assert "\\if :odwg_ready" in sql and "not applicable" in sql
 
 
+def test_an_items_analytic_line_goes_to_the_line_most_like_it():
+    sql = ungroup.ungroup_sql()
+    order = sql[sql.index("CREATE TEMP TABLE odwg_to"):sql.index("CREATE INDEX ON odwg_to")]
+    assert order.index("'analytic_distribution'") < order.index("'product_id'") < order.index("abs(")
+    assert "SET %I = t.zid FROM odwg_to t" in sql
+
+
 def test_a_reused_source_item_is_never_given_an_amount():
     sql = ungroup.ungroup_sql()
     assert "column_name = 'aml_matched'" in sql

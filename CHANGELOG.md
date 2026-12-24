@@ -45,6 +45,11 @@ All notable changes to this project are documented here. The format is based on
   website. It now comes back with `https://`, as OpenUpgrade writes it.
 - **The mail capture works when the client's first mail server uses a certificate, or is a user's own (19.0).** It
   stopped with a database error.
+- **Products with negative stock keep a right average cost after a migration from 12.0.** The next receipt set a wrong
+  one: five units short at 10, then ten received at 12, cost 14 each instead of 12. **If you migrated from 12.0 with
+  products at average cost and negative stock, check their cost.**
+- **Analytic lines of grouped invoices point at their own invoice line.** With several analytic accounts on one
+  account, they all went to the largest line. A line that took back its own taxes also kept the grids of the others.
 - **A client's changes to Odoo's own code are seen.** Identifying the client's core compared only the add-ons, so a
   patched `odoo/models.py` gave "0 file(s) differ". It now compares all of `odoo/`, and says so when the archive does
   not hold it. **Identify again the core of the clients that you have under way.**

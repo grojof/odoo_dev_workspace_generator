@@ -36,7 +36,8 @@ OWN_LINK_TABLES = (
     "account_analytic_account_account_move_line_rel",
 )
 
-#: Single references the repair moves to the group's largest line: rows that describe the
+#: Single references the repair moves to one line of the group, the one most like the item they
+#: pointed at (its analytic accounts, then its product, then the largest): rows that describe the
 #: line's amount, kept once. Any other reference to a grouped item leaves its group as it is.
 MOVABLE_REFERENCES = (
     ("account_analytic_line", "move_line_id"),
@@ -238,6 +239,21 @@ BEGIN
     ORDER BY z.move_id, z.account_id, z.tk, abs(z.price_subtotal) DESC, z.id;
   CREATE INDEX ON odwg_main (move_id, account_id, tk);
   ANALYZE odwg_main;
+  -- The source also grouped by product and analytic account
+  -- (``inv_line_characteristic_hashcode``), so a group can hold several items: each one's analytic
+  -- line goes to a line with the same, not all of them to the largest.
+  CREATE TEMP TABLE odwg_to ON COMMIT DROP AS
+    SELECT DISTINCT ON (g.id) g.id gid, z.id zid
+    FROM odwg_g g JOIN odwg_ok USING (move_id, account_id, tk)
+    JOIN odwg_z z USING (move_id, account_id, tk)
+    JOIN account_move_line gl ON gl.id = g.id JOIN account_move_line zl ON zl.id = z.id
+    ORDER BY g.id,
+      ((to_jsonb(gl) -> 'analytic_distribution') IS NOT DISTINCT FROM
+       (to_jsonb(zl) -> 'analytic_distribution')) DESC,
+      ((to_jsonb(gl) -> 'product_id') IS NOT DISTINCT FROM (to_jsonb(zl) -> 'product_id')) DESC,
+      abs(z.price_subtotal) DESC, z.id;
+  CREATE INDEX ON odwg_to (gid);
+  ANALYZE odwg_to;
 
   -- Before: what the checks compare, on the moves that change only.
   CREATE TEMP TABLE odwg_b_acc ON COMMIT DROP AS
@@ -288,6 +304,18 @@ BEGIN
     DELETE FROM account_move_line_account_tax_rel WHERE account_move_line_id IN (SELECT id FROM odwg_retax);
     INSERT INTO account_move_line_account_tax_rel (account_move_line_id, account_tax_id)
       SELECT t.id, unnest(string_to_array(t.tk, ','))::integer FROM odwg_retax t WHERE t.tk <> '';
+    -- Their tax grids are those of the item whose amount they take, which has these taxes.
+    DELETE FROM account_account_tag_account_move_line_rel
+      WHERE account_move_line_id IN (SELECT id FROM odwg_retax);
+    INSERT INTO account_account_tag_account_move_line_rel (account_move_line_id, account_account_tag_id)
+      SELECT i.zid, r.account_account_tag_id
+      FROM (SELECT DISTINCT ON (z.id) z.id zid, g.id gid
+            FROM odwg_retax t JOIN odwg_z z ON z.id = t.id
+            JOIN odwg_g g ON g.move_id = z.move_id AND g.account_id = z.account_id AND g.tk = z.tk
+            JOIN account_move_line gl ON gl.id = g.id JOIN account_move_line zl ON zl.id = z.id
+            ORDER BY z.id, ((to_jsonb(gl) -> 'product_id') IS NOT DISTINCT FROM
+                            (to_jsonb(zl) -> 'product_id')) DESC, g.id) i
+      JOIN account_account_tag_account_move_line_rel r ON r.account_move_line_id = i.gid;
     SELECT count(*) INTO restored FROM odwg_retax;
   END IF;
   UPDATE account_move_line l SET account_id = z.account_id,
@@ -327,8 +355,7 @@ BEGIN
         fk.tbl, fk.col, fk.other, fk.other, fk.tbl, fk.col, fk.tbl, fk.col, fk.other, fk.other);
     ELSE
       EXECUTE format(
-        'UPDATE %I x SET %I = mn.zid FROM odwg_g g
-          JOIN odwg_main mn USING (move_id, account_id, tk) WHERE x.%I = g.id',
+        'UPDATE %I x SET %I = t.zid FROM odwg_to t WHERE x.%I = t.gid',
         fk.tbl, fk.col, fk.col);
     END IF;
   END LOOP;

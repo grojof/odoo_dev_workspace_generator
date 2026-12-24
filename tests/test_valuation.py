@@ -21,6 +21,16 @@ def test_the_script_uses_odoos_own_rules_and_refuses_what_would_post_or_rewrite_
     assert "cr.rollback()" in script and valuation.DESCRIPTION in script
 
 
+def test_negative_stock_is_owed_by_deliveries_odoo_can_compensate():
+    # _run_fifo_vacuum reads only layers with a move, and replaces the cost each one has.
+    script = valuation.ALIGN
+    owing = script[script.index("def owing("):script.index("before = ")]
+    assert '("stock_move_id", "!=", False)' in owing and "layer.unit_cost, product.standard_price" in owing
+    # The earlier layers are emptied first: what is owed must survive it.
+    assert script.index("SET remaining_qty = 0") < script.index("SET remaining_qty = %s")
+    assert '("adjust", product' in script
+
+
 def _driver(source: str = "12.0", target: str = "18.0") -> str:
     return templates.render_run_migration_sh(MigrationEnv(source=source, target=target))
 

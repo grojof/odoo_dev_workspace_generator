@@ -399,6 +399,9 @@ and cost", and its quantity and value bring the product to the stock Odoo values
 transit ones with a company; not stock another owner holds), at the product's cost.
 - Average-cost products get their remaining quantity and value on that layer, as emptying and refilling
   the stock does.
+- For those with **negative stock**, the last deliveries owe the missing units again, as Odoo leaves them, so the next
+  receipt sets the same cost as without a migration. If those deliveries left at another cost, the list has the
+  product as `adjust`: bring it to zero with an inventory adjustment before its next receipt.
 - Only periodic valuation is aligned. Automated-valuation, FIFO and lot-valued products are left and
   listed.
 - Nothing is kept if a journal entry would appear, a cost would change, or a product would not end

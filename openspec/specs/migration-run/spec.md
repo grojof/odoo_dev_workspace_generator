@@ -673,8 +673,9 @@ In a repaired group:
 - on a reconcilable account, each line SHALL stay open for its amount, as the grouped item was;
 - a many-to-many link to a grouped item SHALL be copied to every line of the group, except the line's own
   attributes (its taxes, its tax tags, its analytic accounts), which each line keeps as its own;
-- a known single reference SHALL move to the group's largest line: an analytic line, and an EC sales list
-  record or refund detail;
+- a line that takes back its own taxes SHALL take the tax tags of the grouped item, which has those taxes;
+- a known single reference (an analytic line, and an EC sales list record or refund detail) SHALL move to the line of
+  the group most like the item it pointed at: the same analytic accounts first, then the same product, then the largest;
 - the grouped items SHALL then be deleted.
 
 Other groups SHALL be left as they are, with the reason for each.
@@ -693,6 +694,11 @@ Otherwise it SHALL keep nothing and stop the run, naming the check that failed. 
 it repaired and left, record the repair in the step record, and write the groups it left, with the reason,
 to a file in the environment's logs. It SHALL do nothing when the database has no grouped items or lacks
 the columns it reads.
+
+#### Scenario: One account, several analytic accounts
+
+- **WHEN** an invoice has two lines on one account and tax, each with its own analytic account
+- **THEN** each analytic line points at the invoice line of its analytic account
 
 #### Scenario: A 12.0 → 18.0 chain
 
@@ -937,6 +943,10 @@ The layer SHALL carry that difference, the product's cost and the description "M
 quantity and cost". For an average-cost product the layer SHALL hold the remaining quantity and value, and
 the earlier layers none.
 
+Where such a product has negative stock, its newest outgoing layers with a stock move SHALL owe the missing quantity, so
+that Odoo compensates it on the next receipt. Where those layers do not make it up, or have a cost other than the
+product's, they SHALL owe nothing, and the product SHALL be listed to be brought to zero by an adjustment.
+
 It SHALL leave, and list, products with automated valuation, FIFO or lot valuation. It SHALL keep nothing
 when a journal entry would be created, a cost would change, or an adjusted product would not end at on-hand
 quantity times cost. It SHALL list every product aligned, with its quantity and value before and after, and
@@ -946,6 +956,11 @@ every product left, in `logs/<target>-valuation-aligned.tsv`.
 
 - **WHEN** a product's layers hold more value than its stock on hand times its cost
 - **THEN** a labelled layer brings them to that value, and no journal entry is created
+
+#### Scenario: Negative stock
+
+- **WHEN** an average-cost product has -5 units on hand at 10, is aligned, and then receives 10 units at 12
+- **THEN** its cost is 12 and its value 60, as in an Odoo that was never migrated
 
 #### Scenario: Automated valuation
 
