@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format is based on
   - the preflight and the driver count a module marked `installable: False`, as OCA leaves one nobody has ported,
     as missing, before any step runs;
   - a step that leaves `to upgrade` a module it could load fails, naming it.
+- **Giving production its settings back no longer loses those a migration moved.** When a recorded value's table,
+  column or row was gone, the action ended with `[OK]`, said nothing, and dropped the only copy of the value. It now
+  warns, names each one, and keeps production's values in the table `odwg_not_restored`.
 - The driver no longer stops when the source dump grants rights to a role this host does not have.
 
 ### Security

@@ -200,7 +200,27 @@ def restore_production(db_host: str, db_port: int, db_user: str) -> None:
     ):
         print(level_text("INFO", t("Cancelled.")))
         return
-    apply_if_confirmed(planners.plan_restore_production(database, db_host, db_port, db_user))
+    if apply_if_confirmed(planners.plan_restore_production(database, db_host, db_port, db_user)):
+        _name_not_restored(database, db_host, db_port, db_user)
+
+
+def _name_not_restored(database: str, db_host: str, db_port: int, db_user: str) -> None:
+    """After a restore, what of production it could not put back: a migration moved it."""
+    table = neutralise.NOT_RESTORED_TABLE
+    if psql_scalar(f"SELECT to_regclass('{table}') IS NOT NULL", database, db_host, db_port,
+                   db_user) == "f":
+        print(level_text("OK", t("Every value production had is back.")))
+        return
+    rows = psql_rows(neutralise.not_restored_sql(), database, db_host, db_port, db_user)
+    if rows is None:
+        print(level_text("ERROR", tf("Could not read database {}.", database)))
+        return
+    print(level_text("WARN", tf(
+        "Production's values below have no place in this database any more. Set them by hand where "
+        "this version keeps them; the values are in table {}. Drop it afterwards: it holds secrets.",
+        table)))
+    for rule, relation, column, gone, ids in rows:
+        print(f"  {rule:<24} {relation}.{column} #{ids} ({gone} gone)")
 
 
 def later_rows(database: str, db_host: str, db_port: int,

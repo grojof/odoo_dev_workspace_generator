@@ -19,7 +19,8 @@ account with no stored service name) — and asserts what the operator depends o
   and a parameter that is missing (14.0-16.0's EDI proxy mode) is added;
 - a restore gives back production's rows column for column, leaves the cron
   production never had switched off, deletes what was inserted, and drops its
-  tables; a restore on a database never neutralised refuses.
+  tables; a restore on a database never neutralised refuses;
+- what a migration left without a table, column or row is warned about and kept.
 
     python tools/verify_neutralisation.py
 
@@ -350,7 +351,44 @@ def main() -> int:
                                         if before[k] != after[k]})
                 check(f"{label}: restore leaves no table of ours",
                       cluster.value("SELECT count(*) FROM pg_tables WHERE tablename LIKE "
-                                    "'odwg_neutralisation%'", db) == "0")
+                                    "'odwg_neutralisation%' OR tablename = "
+                                    f"'{neutralise.NOT_RESTORED_TABLE}'", db) == "0")
+
+            # A migration drops a column, a table and a row the record names.
+            cluster.sql("CREATE DATABASE moved")
+            for part in (SCHEMAS["12.0-era"], neutralise.apply_sql()):
+                if (setup := cluster.sql(part, "moved")).returncode != 0:
+                    raise SystemExit(f"fixture failed: {setup.stderr.strip()}")
+            record = ("SELECT relation || '.' || col || '#' || row_id || '=' || original FROM {} WHERE "
+                      "relation IN ('payment_acquirer', 'website') OR (relation = 'ir_cron' AND row_id = 3) "
+                      "ORDER BY 1")
+            wanted = cluster.value(record.format(neutralise.RECORD_TABLE), "moved")
+            cluster.value("DROP TABLE payment_acquirer; DELETE FROM ir_cron WHERE id = 3; "
+                          "ALTER TABLE website DROP COLUMN domain, DROP COLUMN cdn_activated; SELECT 1",
+                          "moved")
+            restored = cluster.sql(neutralise.restore_sql(), "moved")
+            cron = "SELECT active::text FROM ir_cron WHERE id = 2"
+            check("what no longer has a place is warned about, and the rest is put back",
+                  restored.returncode == 0 and "WARNING:" in restored.stderr
+                  and "not put back" in restored.stderr and cluster.value(cron, "moved") == "true",
+                  restored.stderr.strip())
+            check("and kept with production's value", "ir_cron.active#3=true" in wanted
+                  and "shop.client.example" in wanted
+                  and cluster.value(record.format(neutralise.NOT_RESTORED_TABLE), "moved") == wanted,
+                  wanted)
+            listed = cluster.value(neutralise.not_restored_sql(), "moved")
+            check("the listing says what is gone, not the value", "shop.client.example" not in listed
+                  and {row.split("\t")[3] for row in listed.splitlines()} == {"table", "column", "row"},
+                  listed)
+            # The copy goes back to being tested: a new record, whose restore is its own.
+            again = cluster.sql(neutralise.apply_sql(), "moved")
+            armed = _armed(cluster, "moved")
+            back = cluster.sql(neutralise.restore_sql(), "moved")
+            kept = cluster.value(record.format(neutralise.NOT_RESTORED_TABLE), "moved")
+            check("neutralising again starts a new record, whose restore loses nothing",
+                  again.returncode == 0 and armed == {} and back.returncode == 0
+                  and "not put back" not in back.stderr and cluster.value(cron, "moved") == "true"
+                  and kept == wanted, back.stderr.strip())
         finally:
             cluster.stop()
 

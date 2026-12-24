@@ -25,6 +25,9 @@ from dataclasses import dataclass, replace
 RECORD_TABLE = "odwg_neutralisation"
 RUN_TABLE = "odwg_neutralisation_run"
 RULE_TABLE = "odwg_neutralisation_rule"
+#: What a restore could not put back, with production's value: the only copy left of it once the
+#: record is dropped. Apart from the record, so that a later neutralisation starts a new one.
+NOT_RESTORED_TABLE = "odwg_not_restored"
 
 #: Where a neutralised database's links point unless the operator says otherwise.
 DEFAULT_LOCAL_URL = "http://127.0.0.1:8069"
@@ -565,15 +568,19 @@ def later_rows_sql() -> str:
 
 def restore_sql() -> str:
     """Give production's recorded values back: the first run's records, written with
-    ``jsonb_populate_record`` so no column type is spelled out. Rows and columns
-    that no longer exist, and rows first recorded by a later run (not in
-    production), are raised as notices and left as they are. Inserted rows are
-    deleted. The record tables are dropped at the end."""
+    ``jsonb_populate_record`` so no column type is spelled out. Rows first recorded
+    by a later run (not in production) are raised as notices and left as they are.
+    Inserted rows are deleted. A value whose table, column or row no longer exists,
+    because a migration moved it, is kept in ``NOT_RESTORED_TABLE`` with production's
+    value, and warned about. The record tables are dropped at the end."""
     return (
-        "DO $$ DECLARE first_run integer; rec record; present boolean; BEGIN "
+        "DO $$ DECLARE first_run integer; rec record; present boolean; gone text; lost integer := 0; "
+        "BEGIN "
         f"IF to_regclass('{RECORD_TABLE}') IS NULL THEN "
         "RAISE EXCEPTION 'no neutralisation is recorded in this database'; END IF; "
         f"SELECT min(run) INTO first_run FROM {RUN_TABLE}; "
+        f"CREATE TABLE IF NOT EXISTS {NOT_RESTORED_TABLE} (at timestamptz NOT NULL DEFAULT now(), "
+        "rule text, relation text, row_id integer, xmlid text, col text, gone text, original jsonb); "
         f"FOR rec IN SELECT * FROM {RECORD_TABLE} ORDER BY run, relation, row_id, col LOOP "
         "IF rec.kind = 'insert' THEN "
         "EXECUTE format('DELETE FROM %I WHERE id = $1', rec.relation) USING rec.row_id; "
@@ -581,21 +588,34 @@ def restore_sql() -> str:
         "IF rec.run > first_run THEN RAISE NOTICE 'left neutralised, not in production: "
         "% % row % (%)', rec.rule, rec.relation, rec.row_id, coalesce(rec.xmlid, '-'); "
         "CONTINUE; END IF; "
+        "gone := NULL; "
         "SELECT count(*) = 1 INTO present FROM information_schema.columns WHERE table_schema = "
         "current_schema() AND table_name = rec.relation AND column_name = rec.col; "
-        "IF NOT present THEN RAISE NOTICE 'not restored, column gone: %.%', rec.relation, "
-        "rec.col; CONTINUE; END IF; "
+        "IF NOT present THEN gone := CASE WHEN to_regclass(quote_ident(rec.relation)) IS NULL "
+        "THEN 'table' ELSE 'column' END; ELSE "
         "EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE id = $1)', rec.relation) "
         "INTO present USING rec.row_id; "
-        "IF NOT present THEN RAISE NOTICE 'not restored, row gone: % row %', rec.relation, "
-        "rec.row_id; CONTINUE; END IF; "
+        "IF NOT present THEN gone := 'row'; END IF; END IF; "
+        f"IF gone IS NOT NULL THEN INSERT INTO {NOT_RESTORED_TABLE} (rule, relation, row_id, "
+        "xmlid, col, gone, original) VALUES (rec.rule, rec.relation, rec.row_id, rec.xmlid, "
+        "rec.col, gone, rec.original); lost := lost + 1; CONTINUE; END IF; "
         "EXECUTE format('UPDATE %I SET %I = (jsonb_populate_record(NULL::%I, "
         "jsonb_build_object(%L, $1))).%I WHERE id = $2', rec.relation, rec.col, rec.relation, "
         "rec.col, rec.col) USING rec.original, rec.row_id; "
         "END LOOP; "
+        f"IF lost > 0 THEN RAISE WARNING '% production value(s) not put back, kept in "
+        f"{NOT_RESTORED_TABLE}', lost; "
+        f"ELSIF NOT EXISTS (SELECT 1 FROM {NOT_RESTORED_TABLE}) THEN DROP TABLE "
+        f"{NOT_RESTORED_TABLE}; END IF; "
         f"DROP TABLE {RECORD_TABLE}, {RULE_TABLE}, {RUN_TABLE}; "
         "END $$;"
     )
+
+
+def not_restored_sql() -> str:
+    """What restores could not put back, one line per column: never the value, which may be a secret."""
+    return (f"SELECT rule, relation, col, gone, string_agg(DISTINCT row_id::text, ', ') "
+            f"FROM {NOT_RESTORED_TABLE} GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4")
 
 
 @dataclass(frozen=True)
