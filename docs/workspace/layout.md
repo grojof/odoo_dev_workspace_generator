@@ -72,6 +72,23 @@ answers without asking).
 If you clone or move a repository by hand, run **Manage → Refresh generated files** after it. The clones of
 the client's repositories are yours: no action of the tool pulls, changes or deletes them.
 
+## What the add-ons need
+
+**Python libraries.** After Odoo's own requirements, each venv gets the ones in the `requirements.txt` of the
+workspace's OCA and client repositories. What Odoo asked for stays at its version: a library that needs another
+one is said (`[WARN]`) and left out. *Refresh shared repos* and the actions that add a repository install what is
+new.
+
+**Manage → Check what the client's modules need** answers what Odoo tells one error at a time when you install
+them, per version:
+
+- the modules they depend on, directly or not, that are in none of the workspace's directories. When a clone of
+  the shared cache has one, it says which OCA repository to add;
+- the Python libraries they declare and the venv does not have. It offers to install them.
+
+It runs by itself after adding a client's repository. Run it again after rebuilding a venv if those libraries are
+in no `requirements.txt`: only the check installed them.
+
 ## Scheduled jobs from 19.0 on
 
 Up to 18.0, a server started like this runs the scheduled jobs of the databases it

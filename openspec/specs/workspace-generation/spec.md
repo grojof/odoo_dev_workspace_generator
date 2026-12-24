@@ -84,6 +84,11 @@ The system SHALL create one virtual environment per instance at `.venv/odoo<majo
 dependencies from the cloned repo's `requirements.txt`. The venv creation and installation SHALL run only as
 part of an applied plan, never during file generation.
 
+It SHALL then install what the `requirements.txt` of the workspace's OCA and client repositories for that version
+ask for, constrained to what the venv already has, so that Odoo's own pins stay. A library that cannot be installed
+SHALL be said, with its file and the reason, and SHALL NOT stop the others or the build. The generated
+`setup_venv.sh` SHALL do the same.
+
 The interpreter each venv is built with SHALL be resolved against the support matrix before the plan is
 assembled. When the host `python3` is inside that version's declared Python range it SHALL be the default,
 except that when the version states no Python maximum the host SHALL be the default only if it is no newer
@@ -98,6 +103,11 @@ the preview for every instance.
 - **WHEN** a workspace is generated with `18.0`
 - **THEN** rendering the workspace files performs no venv build, and the applied plan runs
   `python3 -m venv .venv/odoo18` followed by `pip install -r <shared odoo-18.0>/requirements.txt`
+
+#### Scenario: A library of an OCA repository that Odoo pins at another version
+
+- **WHEN** an OCA repository asks for `lib>=2` and for `other`, and Odoo's requirements installed `lib` 1.0
+- **THEN** `other` is installed, `lib` stays at 1.0, and the step's output names `lib>=2` as not installed
 
 #### Scenario: In-range host interpreter is used as-is
 

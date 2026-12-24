@@ -1452,6 +1452,24 @@ def plan_generate_workspace(
     return commands
 
 
+def plan_addon_libraries(cfg: WorkspaceConfig, version: str) -> Command:
+    """The Python libraries of the version's add-ons repositories, into its venv."""
+    return Command(tf("Install the Python libraries the add-ons ask for, Odoo {}", version),
+                   templates.addon_libraries_command(cfg, version))
+
+
+def plan_module_libraries(cfg: WorkspaceConfig, version: str, libraries: tuple[str, ...]) -> Command:
+    """Libraries the client's modules declare and no requirements.txt named. Held to what the venv has: one
+    that needs another version of something Odoo asks for fails, by name, instead of changing it."""
+    pip = shlex.quote(str(cfg.venv_dir(version) / "bin" / "pip"))
+    return Command(
+        tf("Install {} for Odoo {}", ", ".join(libraries), version),
+        f"held=$(mktemp) && {pip} freeze | grep -E '^[A-Za-z0-9._-]+==' > \"$held\"; "
+        f"{pip} install -c \"$held\" {' '.join(shlex.quote(library) for library in libraries)}; "
+        'code=$?; rm -f "$held"; exit $code',
+    )
+
+
 def plan_build_venv(
     cfg: WorkspaceConfig,
     version: str,
@@ -1500,6 +1518,7 @@ def plan_build_venv(
                 str(venv / "bin" / "pip"), str(odoo / "requirements.txt"), version
             ),
         ),
+        plan_addon_libraries(cfg, version),
         # Last, so the marker means "every install above finished".
         Command(
             tf("Mark the venv {} ready", str(venv)),
