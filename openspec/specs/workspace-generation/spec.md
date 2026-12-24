@@ -9,9 +9,13 @@ Creates a workspace on disk from its profile: a shared read-only clone cache, th
 ### Requirement: Shared read-only repo cache
 
 The system SHALL maintain a shared repository cache under `<base>/.repos`, cloning each configured Odoo
-version once with `git clone --depth 1 --branch <version> --single-branch` from `odoo/odoo`, and each
+version once with `git clone --depth 1 --branch <version> --single-branch` from the workspace's core, and each
 configured OCA repository once, the same way, on the matching version branch. The cache SHALL be reused across workspaces,
 and generation SHALL NOT re-clone a repository that is already present.
+
+A workspace SHALL have one core for all its versions, kept in its profile as `core`: `odoo`, official Odoo and the
+default, or `ocb`, `OCA/OCB`. Creation SHALL ask for it. Each core's clone SHALL be `<core>-<version>` in the cache,
+so that workspaces on either share it, and every generated file SHALL name the workspace's own.
 
 The clone SHALL be shallow by default and without a profile option: a development workspace does not read the
 branch history, which is most of a clone's size. The documentation SHALL state how to fetch the full history
@@ -31,6 +35,11 @@ repository.
 - **WHEN** generating a workspace whose version `18.0` is not yet in the cache
 - **THEN** the plan includes `git clone --depth 1 --branch 18.0 --single-branch <odoo-url>
   <base>/.repos/odoo-18.0`
+
+#### Scenario: A workspace on OCB
+
+- **WHEN** a workspace's profile says `"core": "ocb"` for version `18.0`
+- **THEN** the plan clones `OCA/OCB` in `<base>/.repos/ocb-18.0`, and no generated file names `odoo-18.0`
 
 #### Scenario: OCA repositories are cloned the same way
 

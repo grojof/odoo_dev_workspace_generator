@@ -470,7 +470,7 @@ _ES: dict[str, str] = {
     "Detail": "Detalle",
     "Write {} (mode {})": "Escribir {} (modo {})",
     "Set mode {} on {}": "Fijar permisos {} en {}",
-    "Clone Odoo {} into the shared cache": "Clonar Odoo {} en la caché compartida",
+    "Clone {} {} into the shared cache": "Clonar {} {} en la caché compartida",
     "Clone OCA {} ({}) into the shared cache": "Clonar OCA {} ({}) en la caché compartida",
     "Create workspace directories for {}": "Crear los directorios del workspace {}",
     "Link OCA {} for Odoo {}": "Enlazar OCA {} para Odoo {}",
@@ -521,7 +521,17 @@ _ES: dict[str, str] = {
     "Copy {} stage {} from the {} stage": "Copiar {} etapa {} desde la etapa {}",
     "Prepare the git worktree for {} stage {}": "Preparar el worktree git de {} etapa {}",
     "Migrate {} code {} -> {}": "Migrar el código de {} {} -> {}",
-    "Refresh Odoo {}": "Actualizar Odoo {}",
+    "Refresh {} {}": "Actualizar {} {}",
+    "Odoo's code: Odoo is the official one, OCB is OCA's branch of it with backported fixes":
+        "Código de Odoo: Odoo es el oficial; OCB es la rama de la OCA, con correcciones añadidas",
+    "Change between Odoo and OCB": "Cambiar entre Odoo y OCB",
+    "{} runs on {}. This changes it to {}, for all its versions.":
+        "{} usa {}. Esto lo cambia a {}, en todas sus versiones.",
+    "Stop the instances you have running. In each database you keep, update every module once (-u all): its "
+    "views and data are still the other core's.":
+        "Para las instancias que tengas en marcha. En cada base que conserves, actualiza una vez todos los módulos "
+        "(-u all): sus vistas y datos siguen siendo los del otro núcleo.",
+    "Invalid core: {!r} (one of {}).": "Núcleo no válido: {!r} (uno de {}).",
     "Refresh OCA {} ({})": "Actualizar OCA {} ({})",
     "Remove existing venv {}": "Eliminar el venv existente {}",
     "Create venv {} with uv (Python {})": "Crear el venv {} con uv (Python {})",

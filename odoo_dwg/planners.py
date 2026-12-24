@@ -154,8 +154,8 @@ def plan_repo_cache(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Comma
             continue
         commands.append(
             Command(
-                tf("Clone Odoo {} into the shared cache", version),
-                _clone_command(cfg.odoo_repo_url, version, dest),
+                tf("Clone {} {} into the shared cache", cfg.core_label, version),
+                _clone_command(cfg.core_url, version, dest),
             )
         )
     for repo in cfg.oca_repos:
@@ -1412,7 +1412,7 @@ def plan_refresh_repos(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Co
         if exists(dest):
             commands.append(
                 Command(
-                    tf("Refresh Odoo {}", version),
+                    tf("Refresh {} {}", cfg.core_label, version),
                     f"git -C {shlex.quote(str(dest))} pull --ff-only",
                 )
             )
@@ -1427,6 +1427,20 @@ def plan_refresh_repos(cfg: WorkspaceConfig, exists: Exists = _never) -> list[Co
                     )
                 )
     return commands + _plan_oca_links(cfg, exists)
+
+
+def plan_core_requirements(cfg: WorkspaceConfig, versions: list[str]) -> list[Command]:
+    """The core's requirements, into venvs already built with the other core's."""
+    return [
+        Command(
+            tf("Install Odoo {} requirements", version),
+            templates.requirements_install_command(
+                str(cfg.venv_dir(version) / "bin" / "pip"),
+                str(cfg.odoo_clone_dir(version) / "requirements.txt"), version,
+            ),
+        )
+        for version in versions
+    ]
 
 
 def plan_generate_workspace(

@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 - **Add a client's repository to a workspace** from the menu: each version on its branch, with its submodules.
 - **Add OCA repositories to a workspace** from the menu.
+- **Workspaces on OCB.** A new workspace asks for official Odoo or OCB, and *Change between Odoo and OCB* changes it.
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed
