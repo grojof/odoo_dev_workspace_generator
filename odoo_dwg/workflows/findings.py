@@ -83,13 +83,14 @@ def print_findings(ledger: fl.Ledger) -> None:
 
 # --- writing -----------------------------------------------------------------------
 
-def _write_ledger(env: MigrationEnv, ledger: fl.Ledger) -> bool:
+def _write_ledger(env: MigrationEnv, ledger: fl.Ledger, read: str | None) -> bool:
+    """``read`` is the text of the ledger that this one was made from."""
     commands = [
         Command(tf("Create {}", str(env.findings_data_dir)),
                 f"mkdir -p {shlex.quote(str(env.findings_data_dir))}"),
         *write_text_file_command(env.findings_ledger, fl.dump_ledger(ledger)),
     ]
-    if apply_if_confirmed(commands):
+    if apply_if_confirmed(commands, env.root, (env.findings_ledger, read)):
         print(level_text("OK", tf("Findings ledger written: {}", str(env.findings_ledger))))
         return True
     print(level_text("INFO", t("Cancelled.")))
@@ -110,10 +111,11 @@ def _start(env: MigrationEnv) -> None:
     except fl.LedgerError as error:
         print(level_text("ERROR", str(error)))
         return
-    _write_ledger(env, ledger)
+    _write_ledger(env, ledger, None)
 
 
 def _apply(env: MigrationEnv, change: Callable[[fl.Ledger], fl.Ledger]) -> None:
+    read = read_text(str(env.findings_ledger))
     ledger = load_ledger(env)
     if ledger is None:
         return
@@ -124,7 +126,7 @@ def _apply(env: MigrationEnv, change: Callable[[fl.Ledger], fl.Ledger]) -> None:
         for problem in error.problems:
             print(f"  - {problem}")
         return
-    _write_ledger(env, updated)
+    _write_ledger(env, updated, read)
 
 
 def _choose_finding(ledger: fl.Ledger) -> str:

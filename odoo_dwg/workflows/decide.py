@@ -16,7 +16,7 @@ from pathlib import Path
 from .. import carry
 from ..i18n import t, tf
 from ..planners import write_text_file_command
-from ..system import apply_commands, read_text
+from ..system import apply_commands, held, read_text
 from ..ui import level_text
 from .checks import CLEAN, FOUND, UNKNOWN, _environment
 
@@ -124,6 +124,12 @@ def _write(env, merge, write: bool) -> int:
         return UNKNOWN
     # Written where it really is: a decisions file linked from a shared one stays linked.
     path = Path(os.path.realpath(env.decisions_file))
+    # Two of these at once, and the last to write would undo the other's decision.
+    with held(path.parent):
+        return _merge_into(path, merge, write)
+
+
+def _merge_into(path: Path, merge, write: bool) -> int:
     text = read_text(str(path))
     if text is None and path.exists():
         # Unreadable is not empty: writing would replace every decision in it.

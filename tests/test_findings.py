@@ -43,6 +43,29 @@ def _finding(fid: str = "sii-pending", **over) -> dict:
     return raw
 
 
+def test_a_step_run_again_updates_what_nobody_decided_and_keeps_what_someone_did():
+    def found(fid, summary):
+        return fl.parse_findings(json.dumps([_finding(fid, summary=summary, client={}, tables=[], audience="internal")]))
+
+    ledger = fl.new_ledger("ACME", "ACME", "12.0", "18.0", "ACME_original")
+    ledger, said = fl.record(ledger, found("crons", "3 late") + found("mail", "5 failed"))
+    assert said == [("crons", "new"), ("mail", "new")]
+    ledger, said = fl.record(ledger, found("crons", "3 late") + found("mail", "9 failed"))
+    assert said == [("crons", "same"), ("mail", "updated")]
+    assert [f.summary for f in ledger.findings] == ["3 late", "9 failed"]
+
+    ledger = fl.decide(ledger, "mail", "accepted", "2026-10-01", "purge them")
+    ledger, said = fl.record(ledger, found("mail", "12 failed"))
+    assert said == [("mail-2", "again")]
+    kept, again = [f for f in ledger.findings if f.id.startswith("mail")]
+    assert (kept.summary, kept.decision.note) == ("9 failed", "purge them") and again.decision.state == "pending"
+    # And the next one is compared with the last.
+    assert fl.record(ledger, found("mail", "12 failed"))[1] == [("mail-2", "same")]
+    # What was withdrawn does not come back.
+    ledger = fl.withdraw(ledger, "crons", "2026-10-01", "they are ours")
+    assert fl.record(ledger, found("crons", "4 late"))[1] == [("crons", "same")]
+
+
 def _raw(**over) -> dict:
     raw = {
         "schema": 1, "client_name": "ACME, SL", "database": "ACME", "source_version": "12.0",

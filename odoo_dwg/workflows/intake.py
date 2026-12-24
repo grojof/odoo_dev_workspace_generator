@@ -12,6 +12,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import shlex
 from dataclasses import replace
 from datetime import date
@@ -81,6 +82,18 @@ def _finding(fid: str, severity: str, subject: str, summary: str, evidence: obje
             "action": action, "decision": {"state": "pending", "date": today, "note": ""}}
 
 
+def _slug(name: str) -> str:
+    """A directory's or a module's name as a finding's id takes it."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+_SAID = {
+    "same": "Finding {} is already in the ledger; left as it is.",
+    "updated": "Finding {} brought up to date: nobody had decided on it.",
+    "again": "Finding {} added: what was decided on the earlier one stays.",
+}
+
+
 def _record(env: MigrationEnv, record: it.IntakeRecord, found: list[dict],
             tables: dict[str, list[list[str]]], texts: dict[str, str] | None = None) -> None:
     """Write the record, the tables (and any other files) and the new findings, through
@@ -92,14 +105,10 @@ def _record(env: MigrationEnv, record: it.IntakeRecord, found: list[dict],
                                env.source, env.target, record.reference_database)
     else:
         ledger = fl.parse_ledger(ledger_text)
-    known = {f.id for f in ledger.findings} | {c.withdrawn for c in ledger.corrections}
-    fresh = [f for f in found if f["id"] not in known]
-    for f in found:
-        if f["id"] in known:
-            print(level_text("INFO", tf("Finding {} is already in the ledger; left as it is.",
-                                        f["id"])))
-    if fresh:
-        ledger = fl.add_findings(ledger, fl.parse_findings(json.dumps(fresh)))
+    ledger, said = fl.record(ledger, fl.parse_findings(json.dumps(found)) if found else [])
+    for fid, what in said:
+        if what in _SAID:
+            print(level_text("INFO", tf(_SAID[what], fid)))
     commands = [Command(tf("Create {}", str(env.findings_data_dir)),
                         f"mkdir -p {shlex.quote(str(env.findings_data_dir))}")]
     for name, rows in tables.items():
@@ -110,7 +119,7 @@ def _record(env: MigrationEnv, record: it.IntakeRecord, found: list[dict],
     commands += write_text_file_command(env.findings_ledger, fl.dump_ledger(ledger))
     for f in found:
         print(f"  {f['severity']:<9} {f['id']}: {f['summary'][:110]}")
-    if apply_if_confirmed(commands):
+    if apply_if_confirmed(commands, env.root, (env.findings_ledger, ledger_text)):
         print(level_text("OK", tf("Intake recorded: {}", str(env.intake_file))))
 
 
@@ -301,7 +310,7 @@ def classify_archive(env: MigrationEnv) -> None:
                               "find the code or uninstall before the chain"))
     for row in repos:
         if row[8]:
-            found.append(_finding(f"intake-uncommitted-{row[0].replace('/', '-').lower()}",
+            found.append(_finding(f"intake-uncommitted-{_slug(row[0])}",
                                   "medium", row[0],
                                   "Production runs changes this repository does not hold.",
                                   {"files": row[8].split(";"), "last_commit": row[4]},
@@ -458,7 +467,31 @@ def unpack_filestore(env: MigrationEnv) -> None:
     if target.exists():
         print(level_text("ERROR", tf("{} already exists; it is not replaced.", str(target))))
         return
-    apply_if_confirmed(planners.plan_unpack_filestore(env, archive, record.reference_database))
+    if apply_if_confirmed(planners.plan_unpack_filestore(env, archive, record.reference_database)):
+        _check_filestore(env, record, target)
+
+
+def _check_filestore(env: MigrationEnv, record: it.IntakeRecord, filestore: Path) -> None:
+    """Whether the files are those the reference's attachments name."""
+    rows = psql_rows("SELECT DISTINCT store_fname FROM ir_attachment WHERE store_fname IS NOT NULL ORDER BY 1",
+                     record.reference_database, env.db_host, env.db_port, env.db_user)
+    if rows is None:
+        print(level_text("ERROR", tf("Could not read database {}.", record.reference_database)))
+        return
+    names = [row[0] for row in rows if row]
+    missing = [name for name in names if not (filestore / name).is_file()]
+    if names and len(missing) == len(names):
+        print(level_text("ERROR", tf("None of the {} files that {} names is here: this filestore is another "
+                                     "database's. Delete {} and unpack the right one.", len(names),
+                                     record.reference_database, str(filestore))))
+        return
+    _record(env, record, [_finding(
+        "intake-filestore", "high" if missing else "info", "ir_attachment",
+        f"{len(names) - len(missing)} of the {len(names)} files the attachments name are in the filestore.",
+        {"named": len(names), "missing": len(missing), "sample": missing[:10]},
+        "findings/data/intake-files-missing.tsv",
+        "ask the client for a filestore as recent as the dump" if missing else "none")],
+        {"intake-files-missing.tsv": [["store_fname"], *[[name] for name in missing]]})
 
 
 def build_source(env: MigrationEnv) -> None:
@@ -675,7 +708,7 @@ def scan_custom(env: MigrationEnv) -> None:
     for module in sorted({h[0] for h in hits}):
         mine = [h for h in hits if h[0] == module]
         found.append(_finding(
-            f"intake-network-{module.replace('_', '-').lower()}", "high", module,
+            f"intake-network-{_slug(module)}", "high", module,
             f"{len(mine)} line(s) of {module} read as network calls or processes.",
             {"hits": [f"{h[1]}:{h[2]} {h[3]}" for h in mine[:20]]},
             "findings/data/intake-custom-scan.tsv", "read them; neutralise what they reach"))
@@ -941,7 +974,18 @@ def audit_own_modules(env: MigrationEnv) -> None:
             print(level_text("ERROR", tf("Could not read {}; nothing recorded.", log_path)))
             return
         prints = it.report_prints(text, since)
-        rows = [replace(r, since=str(prints.get(r.subject, (0, 0))[0]),
+        unnamed = it.unnamed_downloads(text, since)
+        if unnamed:
+            print(level_text("WARN", tf("{} PDF downloads in the log do not say which document: Odoo's web client "
+                                        "never does. A document without other prints is recorded as unknown, not as "
+                                        "unused.", unnamed)))
+
+        def used(row: it.AuditRow) -> str:
+            """Its prints, or its saved PDFs; without either, zero only if the log could have told."""
+            printed = prints.get(row.subject, (0, 0))[0]
+            return str(printed) if printed else row.since if row.since not in ("", "0") else "?" if unnamed else "0"
+
+        rows = [replace(r, since=used(r),
                         note=r.note + f"; prints since {since} in the log: "
                         f"{prints.get(r.subject, (0, 0))[0]}"
                         + (f" (+{prints[r.subject][1]} undated)"

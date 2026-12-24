@@ -193,9 +193,8 @@ items are host-dependent.
   - **Official `neutralize.sql` files not covered.** `tools/verify_neutralise_sources.py` lists them:
     - provider-specific payment and delivery rules (the generic rules already take every provider and
       carrier out of production);
-    - PoS payment terminals, which no rule covers yet;
     - other countries' EDI;
-    - a few service keys (`base_vat`, reCAPTCHA, Turnstile, Gelato, Jitsi, address autocompletion).
+    - a few service keys (`base_vat`, reCAPTCHA, Turnstile, Jitsi, address autocompletion).
   - **The same start guard for workspaces** that open client copies (they run one cron thread today).
   - **Starting Odoo on a neutralised client copy** with the firewall and Mailpit installed, and reading the
     firewall journal. The SQL side was rehearsed on a real client copy: it neutralised, re-applied after a

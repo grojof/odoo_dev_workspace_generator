@@ -81,6 +81,7 @@ V12_DB = _IR + """
 """
 
 LONG_NAME = "acme_thing_" + "a_rather_long_constraint_name_" * 2  # 71 characters
+HASHED_NAME = "acme_thing_" + "another_rather_long_constraint_" * 2
 
 V18_DB = _IR + f"""
     CREATE TABLE account_journal (id int, company_id int, code varchar, name varchar,
@@ -105,7 +106,8 @@ V18_DB = _IR + f"""
         (4, 4, true);
 
     CREATE TABLE acme_thing (id int, name varchar NOT NULL, partner_id int, active boolean,
-                             CONSTRAINT "{LONG_NAME}" CHECK (id > 0));
+                             CONSTRAINT "{LONG_NAME}" CHECK (id > 0),
+                             CONSTRAINT "{HASHED_NAME[:54]}_0a1b2c3d" CHECK (id > 0));
     CREATE TABLE acme_type (id int, location_id int, active boolean);
     CREATE TABLE acme_certificate (id int);
     CREATE TABLE acme_wizard (id int, x int);
@@ -124,6 +126,11 @@ V18_DB = _IR + f"""
     INSERT INTO ir_model_constraint (name, definition, type, model, module) VALUES
         ('acme_thing_name_uniq', 'unique(name)', 'u', 1, 1),
         ('{LONG_NAME}', 'CHECK(id > 0)', 'u', 1, 1),
+        -- Cut by Odoo, as 17.0 and 18.0 do: 54 characters, '_' and a checksum. ir_model_constraint keeps it whole.
+        ('{HASHED_NAME}', 'CHECK(id > 0)', 'u', 1, 1),
+        -- Unique indexes and plain ones, as 19.0 records them.
+        ('acme_thing_unique_name', 'UNIQUE INDEX (name)', 'i', 1, 1),
+        ('acme_thing_name_idx', 'INDEX (name)', 'i', 1, 1),
         ('acme_thing_partner_id_fkey', '', 'f', 1, 1),
         ('acme_type_gone_uniq', 'unique(x)', 'u', 2, 2),
         ('account_journal_code_company_uniq', 'unique(company_id,code)', 'u', 5, 1);
@@ -208,9 +215,10 @@ def main() -> int:
                   out.count("not applicable to this database") == 3, out)
             check("18.0: the journal constraint holds, so no code is reported",
                   "Journal codes shared within a company: none" in out, out)
-            check("18.0: only the missing unique constraint (not the truncated, the foreign key "
-                  "or the uninstalled module's)",
-                  "Declared constraints PostgreSQL does not have: 1" in out
+            check("18.0: only the missing unique constraint and unique index (not the truncated, the foreign key, "
+                  "the plain index or the uninstalled module's)",
+                  "Declared constraints PostgreSQL does not have: 2" in out
+                  and "acme.thing: acme_thing_unique_name UNIQUE INDEX (name) (acme)" in out
                   and "acme.thing: acme_thing_name_uniq unique(name) (acme)" in out
                   and "rather_long" not in out and "fkey" not in out
                   and "acme_type_gone_uniq" not in out, out)

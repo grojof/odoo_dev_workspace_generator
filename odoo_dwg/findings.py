@@ -461,6 +461,34 @@ def add_findings(ledger: Ledger, new: list[Finding]) -> Ledger:
     return _checked(replace(ledger, findings=ledger.findings + tuple(new)))
 
 
+def record(ledger: Ledger, new: list[Finding]) -> tuple[Ledger, list[tuple[str, str]]]:
+    """Add what a step found, which may have run before: ``(id, "new" | "same" | "updated" | "again")``.
+
+    What the ledger already says is left as it is. A finding that says something else now is brought up to
+    date while it is pending and nobody wrote in it; if not, what was decided stays, and it is added again."""
+    said = []
+    for finding in new:
+        at = {f.id: i for i, f in enumerate(ledger.findings)}
+        taken = set(at) | {c.withdrawn for c in ledger.corrections}
+        last, number, fid = "", 1, finding.id
+        while fid in taken:
+            last, number = fid, number + 1
+            fid = f"{finding.id}-{number}"
+        old = ledger.findings[at[last]] if last in at else None
+        if last and (old is None or (old.summary, old.evidence, old.severity)
+                     == (finding.summary, finding.evidence, finding.severity)):
+            said.append((last, "same"))
+        elif old and old.decision.state == "pending" and not old.history and not old.client:
+            findings = list(ledger.findings)
+            findings[at[last]] = replace(finding, id=last)
+            ledger = _checked(replace(ledger, findings=tuple(findings)))
+            said.append((last, "updated"))
+        else:
+            ledger = add_findings(ledger, [replace(finding, id=fid)])
+            said.append((fid, "again" if last else "new"))
+    return ledger, said
+
+
 def _index(ledger: Ledger, finding_id: str) -> int:
     for i, f in enumerate(ledger.findings):
         if f.id == finding_id:

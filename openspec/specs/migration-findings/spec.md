@@ -216,6 +216,15 @@ Changing the ledger SHALL be a menu action that previews what it will write and 
 - withdrawing a finding;
 - writing the reports into the environment's reports directory.
 
+Between the reading and the writing, another run may have changed the ledger or the environment's decisions on
+modules. The system SHALL then keep both: it SHALL write a module's decision over what the file has at that moment, and
+SHALL refuse to write a ledger made from an older text.
+
+#### Scenario: Two decisions at once
+
+- **WHEN** two `migrate decide … --write` run at the same time, for two modules
+- **THEN** the file has both decisions
+
 #### Scenario: Pending decisions in a script
 
 - **WHEN** the list command is run on a ledger with findings still `pending`

@@ -335,6 +335,25 @@ def main() -> int:
                   run.returncode != 0 and "ACME_cut is removed" in run.stderr
                   and cluster.sql("SELECT 1", "ACME_cut").returncode != 0, run.stderr)
 
+            # --- the scheduled jobs past their call ----------------------------------------
+            # Odoo stores the call in UTC, whatever the server's zone: here, two hours ahead of it.
+            cluster.value("""ALTER DATABASE src SET timezone = 'Etc/GMT-2'""", "postgres")
+            cluster.value("""
+                CREATE TABLE ir_cron (cron_name varchar, interval_number int, interval_type varchar,
+                                      nextcall timestamp, active boolean);
+                INSERT INTO ir_cron VALUES
+                    ('three days late', 1, 'days', (now() AT TIME ZONE 'UTC') - interval '3 days 1 hour', true),
+                    ('an hour late', 1, 'hours', (now() AT TIME ZONE 'UTC') - interval '1 hour', true),
+                    ('in one hour', 1, 'hours', (now() AT TIME ZONE 'UTC') + interval '1 hour', true),
+                    ('off', 1, 'days', (now() AT TIME ZONE 'UTC') - interval '9 days', false);
+                SELECT 1""", "src")
+            crons = system.psql_rows(intake.SURVEY_SQL["crons"], "src", str(cluster.sock), cluster.port, "postgres")
+            check("only the jobs past their call are overdue, whatever the server's time zone",
+                  crons is not None and len(crons) == 3 and
+                  [(r[0], r[3]) for r in intake.overdue_crons(crons)] == [("three days late", "3"), ("an hour late", "0")],
+                  crons)
+            cluster.sql("DROP TABLE ir_cron", "src")
+
             # --- the reader role, run ----------------------------------------------------
             # Views read with their owner's rights: each of these hands over the password.
             cluster.value("""

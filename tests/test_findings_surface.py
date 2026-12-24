@@ -110,7 +110,7 @@ def _answers(monkeypatch, *answers: str) -> None:
 
 def _captured(monkeypatch) -> list:
     plans: list = []
-    monkeypatch.setattr(wf, "apply_if_confirmed", lambda commands: (plans.append(commands), False)[1])
+    monkeypatch.setattr(wf, "apply_if_confirmed", lambda commands, *read: (plans.append(commands), False)[1])
     return plans
 
 
