@@ -40,9 +40,18 @@ All notable changes to this project are documented here. The format is based on
 - **Giving production its settings back no longer loses those a migration moved.** When a recorded value's table,
   column or row was gone, the action ended with `[OK]`, said nothing, and dropped the only copy of the value. It now
   warns, names each one, and keeps production's values in the table `odwg_not_restored`.
+- **Websites keep their domain after a migration.** Up to 14.0 Odoo stores it without `https://`, and from 15.0 on it
+  matches no website without it. Production's value came back as it was, so every shop's address opened the first
+  website. It now comes back with `https://`, as OpenUpgrade writes it.
+- **The mail capture works when the client's first mail server uses a certificate, or is a user's own (19.0).** It
+  stopped with a database error.
 - The driver no longer stops when the source dump grants rights to a role this host does not have.
 
 ### Security
+- **A neutralised copy no longer registers in the real Peppol network.** Without its mode parameter, which is the
+  normal case, Odoo 17.0 and later work in production. Neutralising only changed the parameter when it was there. It
+  now adds it, and the check reports it when it is missing. **Neutralise again the copies that you have open.**
+- A neutralised copy also stops the calendar synchronisation, as Odoo does; it only emptied the tokens.
 - **A 19.0 workspace no longer runs the scheduled jobs of other clients' databases.** From 19.0 on, Odoo runs the jobs
   of every database its PostgreSQL role owns, opened or not: starting one workspace could send, sync or delete in the
   19.0 copies of the others. Its `odoo.conf` now has them off, and says how to run those of one database. **In a

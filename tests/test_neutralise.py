@@ -111,6 +111,22 @@ def test_a_missing_edi_demo_parameter_is_reported():
     assert "edi-proxy-demo (missing)" in nz.guard_sql()
 
 
+def test_a_missing_peppol_mode_is_production():
+    ins = next(i for i in nz.INSERTS if i.id == "peppol-mode-insert")
+    assert (ins.key, ins.value) == ("account_peppol.edi.mode", "demo")
+    assert "account_peppol_proxy_state" in ins.when  # only where the module is
+    crons = next(r for r in nz.CATALOGUE if r.id == "crons")
+    assert "'peppol-mode', '1', 'missing'" in nz.check_sql([crons])
+    assert "peppol-mode (missing)" in nz.guard_sql()
+
+
+def test_a_rule_chooses_its_rows_before_it_changes_them():
+    rule = next(r for r in nz.CATALOGUE if r.id == "google-calendar-settings")
+    block = nz._rule_block(rule, nz.DEFAULT_LOCAL_URL)
+    assert block.count(rule.where) == 1  # emptying the token must not hide the row from the next column
+    assert block.index(rule.where) < block.index("UPDATE res_users_settings")
+
+
 def test_queued_mail_forgets_the_server_it_named():
     rule = next(r for r in nz.CATALOGUE if r.id == "queued-mail-server")
     assert rule.table == "mail_message" and rule.sets == (("mail_server_id", "NULL"),)

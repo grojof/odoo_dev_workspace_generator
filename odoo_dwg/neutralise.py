@@ -123,6 +123,15 @@ EDI_PARAM_ERA = (
     "c.relnamespace WHERE s.nspname = current_schema() AND c.relname = "
     "'account_edi_proxy_client_user' AND a.attname = 'edi_mode' AND NOT a.attisdropped)"
 )
+#: Peppol reads its mode from a parameter too, absent meaning production
+#: (account_peppol/models/res_company.py ``_get_peppol_edi_mode``, 17.0-20.0). A company with no
+#: proxy user yet would register for real.
+PEPPOL_MODE_PARAM = "account_peppol.edi.mode"
+PEPPOL_INSTALLED = (
+    "EXISTS (SELECT 1 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace s "
+    "ON s.oid = c.relnamespace WHERE s.nspname = current_schema() AND c.relname = 'res_company' "
+    "AND a.attname = 'account_peppol_proxy_state' AND NOT a.attisdropped)"
+)
 #: A host that never resolves (RFC 6761): a push sent there goes nowhere.
 PUSH_SINK = "https://neutralised.invalid/"
 
@@ -299,7 +308,7 @@ CATALOGUE: tuple[Rule, ...] = (
          (("active", "true"),), requires=("key",), label="key"),
     Rule("peppol-mode", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/account_peppol"),
          "ir_config_parameter", "ir.config_parameter",
-         f"{_param('account_peppol.edi.mode')} AND t.value <> 'demo'", (("value", "'demo'"),),
+         f"{_param(PEPPOL_MODE_PARAM)} AND t.value IS DISTINCT FROM 'demo'", (("value", "'demo'"),),
          requires=("key",), label="key"),
     Rule("base-url", "odoo_dwg: a copy's links, portal and reports must not point at production",
          "ir_config_parameter", "ir.config_parameter", _param("web.base.url"),
@@ -353,6 +362,8 @@ INSERTS: tuple[Insert, ...] = (
     # Absent means production on 14.0-16.0; 16.0's neutralize.sql inserts it.
     Insert("edi-proxy-demo-insert", _ODOO_NEUTRALIZE.format("16.0", "addons/account_edi_proxy_client"),
            EDI_DEMO_PARAM, "true", when=EDI_PARAM_ERA),
+    Insert("peppol-mode-insert", _ODOO_NEUTRALIZE.format("17.0-19.0", "addons/account_peppol"),
+           PEPPOL_MODE_PARAM, "demo", when=PEPPOL_INSTALLED),
 )
 
 
@@ -391,17 +402,20 @@ def _recorded(rule: Rule, column: str, this_run: bool = False) -> str:
 
 
 def _rule_block(rule: Rule, local_url: str) -> str:
-    """Record, then write, one column at a time; recorded values are never overwritten."""
-    parts = []
+    """Record, then write, one column at a time; recorded values are never overwritten.
+
+    The rows are chosen once, before any write: a rule that empties a token and then stops
+    the synchronisation would no longer find the row by its token."""
+    parts = [f"SELECT array_agg(t.id) INTO ids FROM {rule.table} t WHERE {rule.where}; "]
     for column, expr in rule.sets:
         value = _value(expr, local_url)
-        match = f"({rule.where}) AND t.{column} IS DISTINCT FROM {value}"
+        match = f"t.id = ANY(ids) AND t.{column} IS DISTINCT FROM {value}"
         write = match
         if rule.once:
             # Recorded, then written: the write has to find the record this run just
             # made, or it would find the row recorded and never act.
-            match = f"({rule.where}) AND NOT {_recorded(rule, column)}"
-            write = f"({rule.where}) AND {_recorded(rule, column, this_run=True)}"
+            match = f"t.id = ANY(ids) AND NOT {_recorded(rule, column)}"
+            write = f"t.id = ANY(ids) AND {_recorded(rule, column, this_run=True)}"
         parts.append(
             f"INSERT INTO {RECORD_TABLE} (run, rule, relation, row_id, xmlid, col, kind, "
             f"original, applied) SELECT r, {_lit(rule.id)}, {_lit(rule.table)}, t.id, "
@@ -446,7 +460,7 @@ def apply_sql(local_url: str = DEFAULT_LOCAL_URL) -> str:
         "at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (relation, row_id, col)); "
         f"CREATE TABLE IF NOT EXISTS {RULE_TABLE} (run integer NOT NULL, rule text NOT NULL, "
         "state text NOT NULL, PRIMARY KEY (run, rule)); "
-        "DO $$ DECLARE r integer; BEGIN "
+        "DO $$ DECLARE r integer; ids integer[]; BEGIN "
         f"INSERT INTO {RUN_TABLE} (run, odoo_version) SELECT coalesce(max(run), 0) + 1, "
         "(SELECT latest_version FROM ir_module_module WHERE name = 'base') "
         f"FROM {RUN_TABLE} RETURNING run INTO r; "
@@ -469,6 +483,12 @@ def applicable(existing: set[tuple[str, str]]) -> list[Rule]:
 _EDI_PARAM_MISSING = (
     f"{EDI_PARAM_ERA} AND NOT EXISTS (SELECT 1 FROM ir_config_parameter "
     f"WHERE key = '{EDI_DEMO_PARAM}' AND value <> 'prod')"
+)
+#: Parameters whose absence is production, by the rule that covers them once they exist.
+_MISSING = (
+    ("edi-proxy-demo", _EDI_PARAM_MISSING),
+    ("peppol-mode", f"{PEPPOL_INSTALLED} AND NOT EXISTS (SELECT 1 FROM ir_config_parameter "
+                    f"WHERE key = '{PEPPOL_MODE_PARAM}')"),
 )
 
 
@@ -504,7 +524,7 @@ def check_sql(rules: list[Rule], local_url: str = DEFAULT_LOCAL_URL) -> str:
         )
     if not parts:
         return "SELECT NULL::text, NULL::text, NULL::text WHERE false"
-    parts.append(f"SELECT 'edi-proxy-demo', '1', 'missing' WHERE {_EDI_PARAM_MISSING}")
+    parts += [f"SELECT {_lit(rule)}, '1', 'missing' WHERE {missing}" for rule, missing in _MISSING]
     return " UNION ALL ".join(parts)
 
 
@@ -529,9 +549,8 @@ def guard_sql(local_url: str = DEFAULT_LOCAL_URL, capture: tuple[str, int] = ("1
         "IF to_regclass('ir_mail_server') IS NOT NULL THEN SELECT count(*) INTO n FROM "
         f"ir_mail_server WHERE active AND NOT (smtp_host = {_lit(host)} AND smtp_port = {port}); "
         "IF n > 0 THEN found := found || 'mail-server (' || n || ') '; END IF; END IF; "
-        f"IF {EDI_PARAM_ERA} THEN IF NOT EXISTS (SELECT 1 FROM ir_config_parameter WHERE key = "
-        f"'{EDI_DEMO_PARAM}' AND value <> 'prod') THEN found := found || 'edi-proxy-demo (missing) '; "
-        "END IF; END IF; "
+        + "".join(f"IF {missing} THEN found := found || '{rule} (missing) '; END IF; "
+                  for rule, missing in _MISSING) +
         "IF found <> '' THEN RAISE EXCEPTION 'can still act on the outside: %', found; END IF; "
         "END $$;"
     )
@@ -572,13 +591,23 @@ def restore_sql() -> str:
     by a later run (not in production) are raised as notices and left as they are.
     Inserted rows are deleted. A value whose table, column or row no longer exists,
     because a migration moved it, is kept in ``NOT_RESTORED_TABLE`` with production's
-    value, and warned about. The record tables are dropped at the end."""
+    value, and warned about. The record tables are dropped at the end.
+
+    From 15.0 on a website's domain carries its scheme. OpenUpgrade 15.0 adds it
+    (``website/15.0.1.0/post-migration.py`` ``handle_domain_protocol``), but in a copy neutralised
+    before that step it found the domain empty, so it is added here: without it Odoo matches no
+    website by it."""
     return (
         "DO $$ DECLARE first_run integer; rec record; present boolean; gone text; lost integer := 0; "
         "BEGIN "
         f"IF to_regclass('{RECORD_TABLE}') IS NULL THEN "
         "RAISE EXCEPTION 'no neutralisation is recorded in this database'; END IF; "
         f"SELECT min(run) INTO first_run FROM {RUN_TABLE}; "
+        f"IF (SELECT split_part(odoo_version, '.', 1)::integer FROM {RUN_TABLE} WHERE run = first_run) "
+        "< 15 AND (SELECT split_part(latest_version, '.', 1)::integer FROM ir_module_module "
+        f"WHERE name = 'base') >= 15 THEN UPDATE {RECORD_TABLE} SET original = to_jsonb('https://' || "
+        "rtrim(original #>> '{}', '/')) WHERE relation = 'website' AND col = 'domain' "
+        "AND original #>> '{}' <> '' AND original #>> '{}' NOT LIKE 'http%'; END IF; "
         f"CREATE TABLE IF NOT EXISTS {NOT_RESTORED_TABLE} (at timestamptz NOT NULL DEFAULT now(), "
         "rule text, relation text, row_id integer, xmlid text, col text, gone text, original jsonb); "
         f"FOR rec IN SELECT * FROM {RECORD_TABLE} ORDER BY run, relation, row_id, col LOOP "
