@@ -45,6 +45,16 @@ MODULE_NAME_RE = re.compile(r"^[a-z_][a-z0-9_]{0,63}$")
 OCA_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 # A PostgreSQL host: a DNS name or an IPv4/IPv6 literal, nothing a shell or an
 # odoo.conf line could misread.
+#: A git address: https, ssh in either form, or a path on this host. No user or password in an https one:
+#: git would keep it in the clone's configuration, and this tool would show it in the plan.
+GIT_URL_RE = re.compile(
+    r"^(https://[A-Za-z0-9.-]+(:\d+)?/|ssh://([\w.-]+@)?[A-Za-z0-9.-]+(:\d+)?/|[\w][\w.-]*@[A-Za-z0-9.-]+:|/)"
+    r"[\w./~+-]*[\w~+-]/?$", re.ASCII)
+#: Before a git command that reaches a server. The tool runs it with its output captured, so a question about
+#: a password or an unknown host would wait for ever for an answer nobody was asked for.
+GIT_NEVER_ASKS = 'GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes"'
+#: What ``git check-ref-format`` accepts, less what a branch of modules never needs.
+GIT_BRANCH_RE = re.compile(r"^(?!.*(\.\.|//|\.lock$))[A-Za-z0-9][\w./-]*[\w-]$", re.ASCII)
 DB_HOST_RE = re.compile(r"^([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:.]{2,45})$")
 
 # OpenUpgrade changed layout at 14: up to 13 the checkout is a full Odoo fork
@@ -674,6 +684,9 @@ class WorkspaceConfig:
     # symlinked into the workspace's ``addons-oca``. Empty by default — no
     # opinionated preset; fully profile-configurable.
     oca_repos: list[str] = field(default_factory=list)
+    #: What ``addons-custom`` holds for each version (``system.find_custom_addons``). Read from the disk
+    #: each time and never kept in the profile, which would go on naming what is no longer there.
+    custom_addons: dict[str, list[Path]] = field(default_factory=dict, repr=False, compare=False)
 
     # --- derived ----------------------------------------------------------
 
@@ -704,6 +717,10 @@ class WorkspaceConfig:
     @property
     def addons_oca_dir(self) -> Path:
         return self.root / "addons-oca"
+
+    def client_repo_dir(self, repo: str, version: str) -> Path:
+        """Where a client's repository is cloned: under its version, whose branch it is on."""
+        return self.addons_custom_dir / f"odoo{odoo_major(version)}" / repo
 
     @property
     def config_dir(self) -> Path:
@@ -765,14 +782,15 @@ class WorkspaceConfig:
 
     def addons_dirs(self, version: str, include_core: bool = True) -> list[Path]:
         """The add-on directories for a version, in precedence order: the
-        workspace's custom addons, each configured OCA repo (via its in-workspace
+        workspace's custom addons (every directory of them that holds modules,
+        since Odoo looks one level deep in each), each configured OCA repo (via its in-workspace
         per-version symlink), then — unless ``include_core`` is false — the shared
         Odoo ``addons``. All paths stay inside the workspace or the shared cache.
 
         ``include_core=False`` is what a tool that loads core from the Odoo source
         itself needs (the OdooLS ``odools.toml``); both views come from this one
         list, so they cannot disagree."""
-        parts: list[Path] = [self.addons_custom_dir]
+        parts: list[Path] = list(self.custom_addons.get(version) or [self.addons_custom_dir])
         parts += [self.oca_symlink_dir(repo, version) for repo in self.oca_repos]
         if include_core:
             parts.append(self.odoo_clone_dir(version) / "addons")
@@ -825,7 +843,8 @@ class WorkspaceConfig:
     # --- JSON round-trip --------------------------------------------------
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n"
+        data = {key: value for key, value in asdict(self).items() if key != "custom_addons"}
+        return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     def save(self, path: str | Path) -> None:
         Path(path).expanduser().write_text(self.to_json(), encoding="utf-8")
@@ -837,7 +856,7 @@ class WorkspaceConfig:
         if not isinstance(data, dict):
             raise ValueError(tf("A workspace profile must be a JSON object, not {}.",
                                 type(data).__name__))
-        known = {f.name for f in fields(cls)}
+        known = {f.name for f in fields(cls)} - {"custom_addons"}
         return cls(**{k: v for k, v in data.items() if k in known})
 
     @classmethod

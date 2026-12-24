@@ -25,6 +25,9 @@ fails is reported with its field, and nothing is planned.
 | `db_user` | string | `odoo` | PostgreSQL role written into each `odoo.conf`: by default the shared development role that `provision apply` creates. Must match `^[a-z_][a-z0-9_]{0,62}$`. |
 | `oca_repos` | string[] | `[]` | OCA repository names (e.g. `"web"`, `"server-tools"`), cloned per version from `github.com/OCA/<repo>` and symlinked into `addons-oca/odoo<major>/`. Letters, digits, `.`, `_` and `-`, never `..`. Empty by default — no opinionated preset. |
 
+The client's own repositories are not in the profile: the tool finds them on disk, under
+[`addons-custom`](layout.md#the-clients-repositories).
+
 ## Development versions and interpreters
 
 A profile may name any version in the

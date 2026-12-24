@@ -395,7 +395,26 @@ _ES: dict[str, str] = {
     "Add a version": "Añadir una versión",
     "Which version": "¿Qué versión?",
     "This removes and rebuilds .venv/odoo{}.": "Esto elimina y reconstruye .venv/odoo{}.",
-    "No present clones to refresh.": "No hay clones presentes que actualizar.",
+    "Add OCA repositories": "Añadir repositorios de la OCA",
+    "Add a client's repository": "Añadir un repositorio del cliente",
+    "OCA repositories to add (comma-separated)": "Repositorios de la OCA que añadir (separados por comas)",
+    "They are already in the workspace.": "Ya están en el workspace.",
+    "{} is already there.": "{} ya existe.",
+    "Branch for Odoo {} (- for none)": "Rama para Odoo {} (- para ninguna)",
+    "{} has no branch {}. It has: {}": "{} no tiene la rama {}. Tiene: {}",
+    "Address of the client's repository (https or ssh)": "Dirección del repositorio del cliente (https o ssh)",
+    "That is not a git address this tool can use: https://…, ssh://… or "
+    "git@host:…, without a user or a password in an https one.":
+        "Esa no es una dirección de git que esta herramienta pueda usar: https://…, ssh://… o "
+        "git@host:…, sin usuario ni contraseña si es https.",
+    "{} is not a name for a directory.": "{} no sirve como nombre de carpeta.",
+    "it has no branches": "no tiene ramas",
+    "This tool never asks for a password. Try it yourself first: git ls-remote {}":
+        "Esta herramienta nunca pide contraseñas. Pruébalo antes en tu terminal: git ls-remote {}",
+    "No Odoo module found in {}.": "No hay ningún módulo de Odoo en {}.",
+    "Now the files that name the add-ons directories:": "Ahora, los ficheros que nombran las carpetas de add-ons:",
+    "Clone {} ({}) for Odoo {}": "Clonar {} ({}) para Odoo {}",
+    "Fetch the submodules of {} for Odoo {}": "Traer los submódulos de {} para Odoo {}",
     "New Odoo version (e.g. 19.0)": "Nueva versión de Odoo (p. ej. 19.0)",
     "{} is already in the workspace.": "{} ya está en el workspace.",
     "\nSystem provisioning": "\nProvisión del sistema",
@@ -658,7 +677,7 @@ _ES: dict[str, str] = {
     "These OCA repos are in the profile but not on disk: {}. The refreshed files name them "
     "in addons_path; run Refresh shared repos to clone and link them.":
         "Estos repos de OCA están en el perfil pero no en disco: {}. Los ficheros regenerados los "
-        "nombran en addons_path; ejecuta «Refrescar repos compartidos» para clonarlos y enlazarlos.",
+        "nombran en addons_path; ejecuta «Actualizar los repos compartidos» para clonarlos y enlazarlos.",
     "Adding {} moves the port of every later version: {}. Stop any instance you have "
     "running before applying, and use the new port afterwards.":
         "Añadir {} mueve el puerto de todas las versiones posteriores: {}. Para cualquier instancia "

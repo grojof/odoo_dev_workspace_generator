@@ -6,7 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **Add a client's repository to a workspace** from the menu: each version on its branch, with its submodules.
+- **Add OCA repositories to a workspace** from the menu.
+
 ### Fixed
+- **The modules of a client's repository are found.** Cloned in `addons-custom/<repo>`, Odoo did not see them, and
+  installing one ended without an error and without the module. Submodules, and one directory per version
+  (`addons-custom/odoo18/…`), work too. **In a workspace you already have, run *Refresh generated files*.**
+- **Refresh shared repos clones the OCA repositories you add to the profile**, as the tool said it did.
+- **An OCA repository without one of the versions no longer stops the workspace half made.** That version goes
+  without it, and the tool says so. In migrations it was said only with `--verbose`, and a network failure was
+  taken for a missing branch.
 - **The tax grids refresh sets the grids Odoo would.** On a chain that crosses 17.0 it could change grids that were
   right, in open periods. No amount was affected, but tax reports read them. **If you migrated with 0.3.1 or older,
   check these taxes in the tax report:**

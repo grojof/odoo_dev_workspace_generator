@@ -440,9 +440,10 @@ def test_a_repository_oca_has_not_ported_is_named_and_not_fatal():
     env = MigrationEnv(source="12.0", target="13.0", oca_repos=["server-tools"])
     clone = next(c.command for c in planners.plan_migration_oca(env) if "git clone" in c.command)
     # The branch is asked for before it is cloned, and its absence is reported.
-    assert clone.startswith("if git ls-remote --exit-code --heads ")
+    assert "git ls-remote --exit-code --heads " in clone
     assert clone.index("ls-remote") < clone.index("git clone")
-    assert "has no 13.0 branch" in clone
+    # Marked, or a quiet run does not show it; and only for the answer that means it.
+    assert "[WARN] OCA server-tools has no 13.0 branch" in clone and "[ $code = 2 ]" in clone
     # Nothing else is masked: the clone itself is not `|| true`-ed.
     assert "|| true" not in clone
     # And no link is left pointing at a clone that is not there.

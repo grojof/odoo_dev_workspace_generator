@@ -15,6 +15,9 @@ from pathlib import Path
 from .. import planners
 from ..i18n import t, tf
 from ..models import (
+    GIT_BRANCH_RE,
+    GIT_URL_RE,
+    OCA_REPO_RE,
     InterpreterChoice,
     WorkspaceConfig,
     interpreter_from_pyvenv,
@@ -33,6 +36,8 @@ from ..prompts import (
 from ..system import (
     apply_commands,
     detect_python_version,
+    find_custom_addons,
+    git_branches,
     list_dirs,
     local_db_port,
     preview_commands,
@@ -222,10 +227,17 @@ def _existing_interpreters(cfg: WorkspaceConfig) -> dict[str, InterpreterChoice]
     return resolved
 
 
+def _look_for_addons(cfg: WorkspaceConfig) -> None:
+    """Read what ``addons-custom`` holds now, before writing the files that name it."""
+    cfg.custom_addons = {
+        version: find_custom_addons(cfg.addons_custom_dir, odoo_major(version)) for version in cfg.versions
+    }
+
+
 def _refresh_files(cfg: WorkspaceConfig) -> None:
-    # A profile is the documented way to add an OCA repo, and there is no menu
-    # action for it — but this refresh writes the repo into every addons_path
-    # without cloning or linking it, which would leave Odoo pointed at nothing.
+    _look_for_addons(cfg)
+    # This refresh writes every OCA repo of the profile into the addons_path without
+    # cloning or linking it, which would leave Odoo pointed at nothing.
     unlinked = sorted(
         {repo for repo in cfg.oca_repos for version in cfg.versions
          if not cfg.oca_symlink_dir(repo, version).exists()}
@@ -273,11 +285,74 @@ def _regenerate_venv(cfg: WorkspaceConfig) -> None:
 
 
 def _refresh_repos(cfg: WorkspaceConfig) -> None:
-    commands = planners.plan_refresh_repos(cfg, exists=_exists)
-    if not commands:
-        print(level_text("INFO", t("No present clones to refresh.")))
+    _apply_if_confirmed(planners.plan_refresh_repos(cfg, exists=_exists))
+
+
+def _add_oca_repos(cfg: WorkspaceConfig) -> None:
+    raw = ask_text("OCA repositories to add (comma-separated)", required=True)
+    new = [repo for repo in dict.fromkeys(r.strip() for r in raw.split(",")) if repo and repo not in cfg.oca_repos]
+    if not new:
+        print(level_text("INFO", t("They are already in the workspace.")))
         return
-    _apply_if_confirmed(commands)
+    # Planned on a copy, like an added version: a declined or failed plan adds nothing.
+    candidate = replace(cfg, oca_repos=[*cfg.oca_repos, *new])
+    try:
+        candidate.validate()
+    except ValueError as error:
+        print(level_text("ERROR", str(error)))
+        return
+    _look_for_addons(candidate)
+    commands = planners.plan_repo_cache(candidate, exists=_exists) + planners.plan_workspace_links(candidate)
+    # The files last, with the profile: a repository that cannot be cloned is not left in them.
+    commands += planners.plan_refresh_files(candidate, _existing_interpreters(candidate), _read, _stamp())
+    if _apply_if_confirmed(commands):
+        cfg.oca_repos = candidate.oca_repos
+
+
+def _ask_branches(cfg: WorkspaceConfig, repo: str, branches: list[str]) -> dict[str, str]:
+    """The branch of the client's repository for each version, or none for a version it is not for."""
+    chosen: dict[str, str] = {}
+    for version in cfg.versions:
+        if cfg.client_repo_dir(repo, version).exists():
+            print(level_text("INFO", tf("{} is already there.", str(cfg.client_repo_dir(repo, version)))))
+            continue
+        likely = next((b for b in branches if b == version), None) or next(
+            (b for b in branches if version in b), None) or (branches[0] if len(cfg.versions) == 1 else "-")
+        branch = ask_text(tf("Branch for Odoo {} (- for none)", version), likely)
+        if branch == "-":
+            continue
+        if branch not in branches or not GIT_BRANCH_RE.fullmatch(branch):
+            print(level_text("ERROR", tf("{} has no branch {}. It has: {}", repo, branch, ", ".join(branches[:20]))))
+            return {}
+        chosen[version] = branch
+    return chosen
+
+
+def _add_client_repo(cfg: WorkspaceConfig) -> None:
+    url = ask_text("Address of the client's repository (https or ssh)", required=True)
+    if not GIT_URL_RE.fullmatch(url):
+        print(level_text("ERROR", t("That is not a git address this tool can use: https://…, ssh://… or "
+                                    "git@host:…, without a user or a password in an https one.")))
+        return
+    repo = url.rstrip("/").replace(":", "/").rsplit("/", 1)[-1].removesuffix(".git")
+    if not OCA_REPO_RE.fullmatch(repo) or ".." in repo:
+        print(level_text("ERROR", tf("{} is not a name for a directory.", repo)))
+        return
+    branches, problem = git_branches(url)
+    if not branches:
+        print(level_text("ERROR", tf("Cannot read {}: {}", url, problem or t("it has no branches"))))
+        print(level_text("INFO", tf("This tool never asks for a password. Try it yourself first: git ls-remote {}", url)))
+        return
+    chosen = _ask_branches(cfg, repo, branches)
+    if not chosen or not _apply_if_confirmed(planners.plan_client_repository(cfg, url, repo, chosen)):
+        return
+    for version in chosen:
+        home = cfg.client_repo_dir(repo, version)
+        if not any(home == path or home in path.parents
+                   for path in find_custom_addons(cfg.addons_custom_dir, odoo_major(version))):
+            print(level_text("WARN", tf("No Odoo module found in {}.", str(home))))
+    print(level_text("INFO", t("Now the files that name the add-ons directories:")))
+    _refresh_files(cfg)
 
 
 def _add_version(cfg: WorkspaceConfig) -> None:
@@ -323,6 +398,7 @@ def _plan_added_version(cfg: WorkspaceConfig, version: str) -> bool:
     # updated profile; hand-edited files kept as .bak), and build the new
     # version's venv unless a previous build finished (its ready marker) — every
     # other version keeps the interpreter its venv was really built with.
+    _look_for_addons(cfg)
     interpreters = _existing_interpreters(cfg)
     if not cfg.venv_ready_marker(version).exists():
         chosen = _resolve_interpreters([version])
@@ -358,6 +434,8 @@ def _manage_workspace() -> None:
                 "Regenerate a venv",
                 "Refresh shared repos",
                 "Add a version",
+                "Add OCA repositories",
+                "Add a client's repository",
                 "Capture a database's mail in Mailpit",
                 "Restore a database's mail configuration",
                 "Check whether a database can mail out",
@@ -378,6 +456,10 @@ def _manage_workspace() -> None:
             _refresh_repos(cfg)
         elif action == "Add a version":
             _add_version(cfg)
+        elif action == "Add OCA repositories":
+            _add_oca_repos(cfg)
+        elif action == "Add a client's repository":
+            _add_client_repo(cfg)
         elif action == "Capture a database's mail in Mailpit":
             capture_mail(cfg.db_host, cfg.db_port, cfg.db_user)
         elif action == "Restore a database's mail configuration":

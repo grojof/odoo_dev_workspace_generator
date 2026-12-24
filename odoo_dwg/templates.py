@@ -483,6 +483,11 @@ reused across workspaces.
 - OCA repositories: {oca}
 - Custom addons: `addons-custom/` · OCA addons (symlinks): `addons-oca/`
 
+`addons-custom/` takes modules, and repositories with modules inside. What is under `addons-custom/odoo<major>/`
+is only for that version. Odoo finds the modules of a directory only when `addons_path` names it, so after
+adding a repository by hand run `odoo-dwg workspace` → Manage → *Refresh generated files*. *Add a client's
+repository* clones it and does that.
+
 ## What each venv installs
 
 | Version | Python | setuptools | Requirement changes |
@@ -536,7 +541,7 @@ built); run it after changing an interpreter or to repair one.
 {_readme_scheduled_jobs(cfg)}Mail goes nowhere outside this host: each `odoo.conf` points SMTP at `127.0.0.1:1025`. If the local capture
 (Mailpit) is installed, read what Odoo sent at <http://localhost:8025>.
 
-Each instance's `addons_path` is composed of `addons-custom`, the OCA repos, then the shared Odoo `addons`.
+Each instance's `addons_path` is composed of the directories of `addons-custom` with modules, the OCA repos, then the shared Odoo `addons`.
 Open `{cfg.name}.code-workspace` in VSCode for tasks and debug launch configs.{editor_hint}
 
 ## Debugging (F5)
