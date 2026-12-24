@@ -148,18 +148,18 @@ def restore_dump(env: MigrationEnv) -> None:
     if not apply_if_confirmed(planners.plan_intake_restore(env, dump, reference)):
         return
     toc = run(f"pg_restore -l {shlex.quote(str(dump))}").stdout
-    expected = sum(1 for line in toc.splitlines() if " TABLE DATA " not in line and " TABLE " in line)
-    restored = psql_scalar("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'",
-                           reference, env.db_host, env.db_port, env.db_user) or "?"
+    expected = it.relations_in_toc(toc)
+    restored = psql_scalar(it.RELATIONS_SQL, reference, env.db_host, env.db_port, env.db_user) or "?"
+    whole = restored == str(expected)
     stderr = read_text(str(planners.intake_restore_stderr(env))) or ""
     verdicts = it.classify(it.parse_restore_errors(stderr))
     found = [_finding(
-        "intake-restore", "info", reference,
-        f"Restored {dump.name} into {reference}: {restored} tables of {expected} in the dump's "
-        f"table of contents, {len(verdicts)} restore error(s).",
-        {"tables_restored": restored, "tables_in_dump": expected, "errors": len(verdicts)},
-        f"pg_restore -l {dump.name}; select count(*) from pg_tables where schemaname='public'",
-        "none if the counts agree")]
+        "intake-restore", "info" if whole else "high", reference,
+        f"Restored {dump.name} into {reference}: {restored} tables and views of {expected} in the "
+        f"dump's table of contents, {len(verdicts)} restore error(s).",
+        {"restored": restored, "in_dump": expected, "errors": len(verdicts)},
+        f"pg_restore -l {dump.name}; {it.RELATIONS_SQL}",
+        "none" if whole else "find out what is missing before relying on the reference")]
     for index, (error, known) in enumerate(verdicts, 1):
         if known is not None:
             found.append(_finding(f"intake-restore-{known.id}", "low", "pg_restore",
@@ -174,8 +174,8 @@ def restore_dump(env: MigrationEnv) -> None:
                                   {"error": error.message, "command": error.command[:300]},
                                   "the restore's stderr, findings/data/intake-restore.stderr",
                                   "find out what it lost before relying on the reference"))
-    if str(restored) != str(expected):
-        print(level_text("WARN", tf("{} tables restored of {} in the dump: the reference may be "
+    if not whole:
+        print(level_text("WARN", tf("{} tables and views restored of {} in the dump: the reference may be "
                                     "incomplete.", restored, str(expected))))
     record = env.intake or it.IntakeRecord(reference)
     _record(env, _replace(record, reference_database=reference), found, {})

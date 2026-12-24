@@ -67,6 +67,21 @@ def test_restore_errors_are_read_with_their_command_and_classified():
     assert verdicts[1][1] is None  # unknown: a finding, never passed over
 
 
+def test_a_dumps_tables_and_views_are_counted_without_their_data_and_comments():
+    assert it.relations_in_toc("""\
+; Archive created at 2026-12-24
+215; 1259 16385 TABLE public res_users odoo
+4310; 0 0 COMMENT public TABLE res_users odoo
+4311; 0 0 COMMENT public COLUMN res_users.login odoo
+216; 1259 16390 VIEW public sale_report odoo
+217; 1259 16395 MATERIALIZED VIEW stats monthly odoo
+218; 1259 16396 TABLE stats by_month odoo
+4320; 0 0 TABLE ATTACH stats by_month_1 odoo
+4200; 0 16385 TABLE DATA public res_users odoo
+4201; 0 16395 MATERIALIZED VIEW DATA stats monthly odoo
+""") == 4
+
+
 # --- the reader role -------------------------------------------------------------------
 
 def test_the_reader_role_hides_secrets_column_by_column():
@@ -217,7 +232,10 @@ def _env(intake: it.IntakeRecord | None = None) -> MigrationEnv:
 def test_the_restore_keeps_its_errors_and_carries_no_owner():
     plan = planners.plan_intake_restore(_env(), Path("/x/acme.dump"), "ACME_original")
     restore = plan[-1].command
-    assert "--no-owner --no-acl" in restore and "2> " in restore and "|| true" in restore
+    assert "--no-owner --no-acl" in restore and "2> " in restore
+    # Errors it ignored are for the classification; one that did not reach the end stops here.
+    assert "|| true" not in restore and "grep -q 'errors ignored on restore'" in restore
+    assert restore.endswith("--force ACME_original; exit 1; }")
     assert "createdb" in plan[1].command and "ACME_original" in plan[1].command
     with pytest.raises(ValueError):
         planners.plan_intake_restore(_env(), Path("/x/a.dump"), "bad;name")

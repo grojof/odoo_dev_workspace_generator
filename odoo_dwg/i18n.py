@@ -701,8 +701,8 @@ _ES: dict[str, str] = {
     "Client dump (pg_dump -Fc)": "Dump del cliente (pg_dump -Fc)",
     "Database {} exists (or cannot be checked); it is not replaced.":
         "La base de datos {} existe (o no se puede comprobar); no se sustituye.",
-    "{} tables restored of {} in the dump: the reference may be incomplete.":
-        "{} tablas restauradas de {} en el dump: la referencia puede estar incompleta.",
+    "{} tables and views restored of {} in the dump: the reference may be incomplete.":
+        "{} tablas y vistas restauradas de {} en el dump: la referencia puede estar incompleta.",
     "Client add-ons archive (.tar/.tar.gz)": "Archivo de addons del cliente (.tar/.tar.gz)",
     "Unpack the client's add-ons archive first.":
         "Desempaqueta primero el archivo de addons del cliente.",

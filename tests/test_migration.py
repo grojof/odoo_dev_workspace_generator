@@ -453,11 +453,13 @@ def test_the_driver_gives_the_working_database_a_filestore_before_any_step(monke
     env = _intake_env(monkeypatch, tmp_path)
     driver = templates.render_run_migration_sh(env)
     reference = env.data_dir / "filestore" / "ACME_original"
-    assert f"cp -al {reference} " in driver
+    # Over what an earlier run left: a rehearsal's store lacks the files added since.
+    assert f'cp -alf {reference}/. {env.data_dir / "filestore"}/"$DB"' in driver
     # after every createdb of the working database: the source restore and a resume
     assert driver.count('createdb "$DB"\n  give_filestore\n') == 2
     plain = templates.render_run_migration_sh(MigrationEnv(source="12.0", target="14.0"))
     assert "give_filestore() { :; }" in plain and "cp -al" not in plain
+    assert driver.count("pg_restore --no-owner --no-acl ") == 2
 
 
 def test_actions_after_generation_know_the_oca_repositories_it_linked(monkeypatch, tmp_path):
@@ -603,7 +605,7 @@ def test_grouped_invoice_items_are_repaired_only_where_a_chain_needs_it():
 def test_a_12_source_keeps_its_journal_item_taxes_and_the_13_step_takes_additions_back():
     env = MigrationEnv(source="12.0", target="18.0")
     driver = templates.render_run_migration_sh(env)
-    restore = driver[driver.index('pg_restore --no-owner --dbname "$DB" "$SRC_DUMP"'):
+    restore = driver[driver.index('pg_restore --no-owner --no-acl --dbname "$DB" "$SRC_DUMP"'):
                      driver.index("checkpoint 00_source")]
     assert sourcetaxes.keep_sql() in restore and "mark - keep source-move-line-taxes" in restore
     block = driver[driver.index('step_hook "13.0" post'):driver.index('checkpoint "13.0"')]
@@ -619,7 +621,7 @@ def test_a_12_source_keeps_its_journal_item_taxes_and_the_13_step_takes_addition
 def test_filed_declarations_are_kept_at_the_source_and_put_back_before_the_grouped_items():
     env = MigrationEnv(source="12.0", target="18.0")
     driver = templates.render_run_migration_sh(env)
-    restore = driver[driver.index('pg_restore --no-owner --dbname "$DB" "$SRC_DUMP"'):
+    restore = driver[driver.index('pg_restore --no-owner --no-acl --dbname "$DB" "$SRC_DUMP"'):
                      driver.index("checkpoint 00_source")]
     assert declarations.keep_sql() in restore and "mark - keep filed-declarations" in restore
     block = driver[driver.index('step_hook "18.0" post'):driver.index('checkpoint "18.0"')]

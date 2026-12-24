@@ -819,7 +819,12 @@ def _render_driver_filestore(env: MigrationEnv) -> str:
     Odoo looks in ``<data_dir>/filestore/<database>``. With an intake the client's
     files are the reference's, so the working database gets hard links to them —
     no space, and Odoo never rewrites an attachment file in place. Without an
-    intake there is nothing to give, and the function says so by doing nothing."""
+    intake there is nothing to give, and the function says so by doing nothing.
+
+    On every restore, over what an earlier run left: a rehearsal's store lacks the
+    files the client has added since, and one cut short lacks any of them. A file's
+    name is its content's hash, so the reference's can only replace its equal. The
+    files the steps added stay: the checkpoints need them."""
     if env.intake is None:
         return "give_filestore() { :; }\n"
     q = shlex.quote
@@ -829,9 +834,9 @@ def _render_driver_filestore(env: MigrationEnv) -> str:
         "# The client's attachments, as hard links to the reference's: the steps read\n"
         "# them from the environment's data_dir, which every step's conf names.\n"
         "give_filestore() {\n"
-        f'  if [ -d {q(str(reference))} ] && [ ! -e {q(str(store))}/"$DB" ]; then\n'
-        f"    mkdir -p {q(str(store))}\n"
-        f'    cp -al {q(str(reference))} {q(str(store))}/"$DB" \\\n'
+        f'  if [ -d {q(str(reference))} ]; then\n'
+        f'    mkdir -p {q(str(store))}/"$DB"\n'
+        f'    cp -alf {q(str(reference))}/. {q(str(store))}/"$DB" \\\n'
         '      || die "could not give \'$DB\' a filestore"\n'
         f'    echo "[filestore] $DB: hard links to {env.intake.reference_database}\'s attachments"\n'
         "  fi\n"
@@ -2157,7 +2162,7 @@ restore_ck() {{
   dropdb --if-exists "$DB"
   createdb "$DB"
   give_filestore
-  pg_restore --no-owner --dbname "$DB" "$CK/$1.dump"
+  pg_restore --no-owner --no-acl --dbname "$DB" "$CK/$1.dump"
   neutralise "$1"
 }}
 
@@ -2172,7 +2177,7 @@ if ! have_ck 00_source; then
   dropdb --if-exists "$DB"
   createdb "$DB"
   give_filestore
-  pg_restore --no-owner --dbname "$DB" "$SRC_DUMP"
+  pg_restore --no-owner --no-acl --dbname "$DB" "$SRC_DUMP"
   retire_before_chain
   preflight_db
 {_render_keep_source_taxes(env)}{_render_keep_declarations()}{_render_keep_source_config(env)}{_render_keep_menu_refs(env)}{_render_keep_active_filters(env)}  neutralise 00_source
@@ -2345,7 +2350,9 @@ def render_open_for_testing_sh(env: MigrationEnv) -> str:
     # take no space, and Odoo never rewrites an attachment file in place.
     filestore = (
         f'if [ ! -e "$DATA/filestore/$DB" ] && [ -d "$DATA/filestore/"{q(reference)} ]; then\n'
-        f'  cp -al "$DATA/filestore/"{q(reference)} "$DATA/filestore/$DB" \\\n'
+        "  # Under another name until it is whole: a store cut short must not look given.\n"
+        f'  {{ cp -alf -T "$DATA/filestore/"{q(reference)} "$DATA/filestore/$DB.odwg-part" \\\n'
+        '    && mv "$DATA/filestore/$DB.odwg-part" "$DATA/filestore/$DB"; } \\\n'
         f'    || die "could not give \'$DB\' a filestore"\n'
         f'  echo "[filestore] $DB: hard links to {reference}\'s attachments"\n'
         f"fi\n" if reference else "")

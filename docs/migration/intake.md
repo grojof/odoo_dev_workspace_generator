@@ -18,7 +18,7 @@ client-facing text is yours to write.
 
 | Step | What it does | What it guards against |
 |---|---|---|
-| Restore the client's dump | Into a new **reference** database, `--no-owner --no-acl`, errors kept in `findings/data/intake-restore.stderr`. Tables restored are counted against the dump's table of contents. | An existing database is refused. Every `pg_restore` error is classified against a list of known, data-safe classes, each with its reason and source. The first is an aggregate on `array_cat(anyarray)`, which [PostgreSQL 14 changed](https://www.postgresql.org/docs/release/14.0/). An error of no known class is a high-severity finding. |
+| Restore the client's dump | Into a new **reference** database, `--no-owner --no-acl`, errors kept in `findings/data/intake-restore.stderr`. Tables and views restored are counted against the dump's table of contents. | An existing database is refused. Every `pg_restore` error is classified against a list of known, data-safe classes, each with its reason and source. The first is an aggregate on `array_cat(anyarray)`, which [PostgreSQL 14 changed](https://www.postgresql.org/docs/release/14.0/). An error of no known class is a high-severity finding. A restore that does not reach the end (stopped, or a cut dump) fails and removes the database, which would have every table and no rows. |
 | Create the read-only role | `SELECT` only (on sequences too: a wizard leaves no rows, so its id sequence is the only trace it was used; `nextval` is still refused), read-only by default, no `TEMP`, and no access to secret columns: passwords, tokens, keys, `ir_config_parameter.value`, attachment contents. Tables holding one are granted column by column. | Column existence is read from `pg_attribute`: `information_schema` hides columns by privilege. The random password is generated in the command, handed to PostgreSQL on standard input and written only to `~/.pgpass` (mode 600), never shown. |
 | Unpack the client's add-ons archive | Into `client-src/`, then made read-only. | An existing directory is refused. |
 | Classify the add-ons archive | Maps the client's `addons_path` onto the archive and finds the core. Per repository it records the remote, commit, commits ahead of and behind upstream, and uncommitted files. Per installed module it records where it loads from. | Both manifest names count (`__openerp__.py` too), and the first directory in the client's order wins. Everything is read from the delivered `.git` only, and the client's remotes are never contacted. Programs that `.git` names (filters, hooks, monitors) are never run. Credentials in a remote URL are removed before anything is recorded. |
@@ -49,8 +49,9 @@ With an intake, the guarded start:
   attachments too.
 
 The chain carries the same `data_dir`: every step's configuration names it. Before the first step, and
-after any resume from a checkpoint, the driver gives its working database a filestore of hard links to the
-reference's (`[filestore] … hard links to …`).
+after any resume from a checkpoint, the driver gives its working database hard links to the reference's files
+(`[filestore] … hard links to …`). It does so over what an earlier run left, so the cutover gets the files
+added since the rehearsal.
 
 Each step's venv also needs what the client's modules declare in `external_dependencies`, at that
 step's version. After generating with an intake, the tool lists them per step and offers to install

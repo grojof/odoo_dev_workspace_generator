@@ -140,7 +140,7 @@ def test_it_retires_after_the_restore_and_before_anything_reads_the_source():
     sh = _driver()
     fresh = sh.index("if ! have_ck 00_source; then")
     order = [sh.index(marker, fresh) for marker in (
-        'pg_restore --no-owner --dbname "$DB" "$SRC_DUMP"', "retire_before_chain",
+        'pg_restore --no-owner --no-acl --dbname "$DB" "$SRC_DUMP"', "retire_before_chain",
         "preflight_db", "neutralise 00_source", "checkpoint 00_source")]
     assert order == sorted(order)
     assert sh.index("retire_before_chain() {") < fresh

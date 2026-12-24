@@ -315,6 +315,25 @@ def main() -> int:
                   cluster.value("SELECT count(*) FROM res_partner", "ACME_original") == "1")
             check("the restore's errors are kept for classification",
                   planners.intake_restore_stderr(env).exists())
+            check("the tables and views restored are those of the dump's table of contents",
+                  cluster.value(intake.RELATIONS_SQL, "ACME_original")
+                  == str(intake.relations_in_toc(listing)) == "4", intake.relations_in_toc(listing))
+            # Errors it ignores do not stop it: here, a table that is already there.
+            create, restore = planners.plan_intake_restore(env, dump, "ACME_errors")[1:]
+            _bash(create.command, pg)
+            cluster.value("CREATE TABLE res_partner (id int); SELECT 1", "ACME_errors")
+            run = _bash(restore.command, pg)
+            check("a restore that ends with errors is kept, for each to be classified",
+                  run.returncode == 0 and len(intake.parse_restore_errors(
+                      planners.intake_restore_stderr(env).read_text())) >= 1, run.stderr)
+            # One that does not end leaves the tables and no rows.
+            cut = root / "cut.dump"
+            cut.write_bytes(dump.read_bytes()[:-200])
+            for command in planners.plan_intake_restore(env, cut, "ACME_cut")[1:]:
+                run = _bash(command.command, pg)
+            check("a restore cut short fails, and removes what it had created",
+                  run.returncode != 0 and "ACME_cut is removed" in run.stderr
+                  and cluster.sql("SELECT 1", "ACME_cut").returncode != 0, run.stderr)
 
             # --- the reader role, run ----------------------------------------------------
             columns = [(t, c) for t, c in (line.split("\t") for line in cluster.value(
