@@ -106,6 +106,14 @@ modules do not load.
 
 Uncommitted changes, and installed modules without code, SHALL be recorded as findings.
 
+A delivered repository SHALL be read without running any program it names, contacting any remote or writing in
+it. Of its configuration, git SHALL see only:
+- how its objects and references are stored;
+- how its files compare with them (line endings, modes, links, case);
+- what its branches follow.
+
+A submodule SHALL count as changed when it is at another commit; its own files are those of another repository.
+
 #### Scenario: A legacy manifest
 
 - **WHEN** an installed module's directory holds `__openerp__.py` and no `__manifest__.py`
@@ -115,6 +123,12 @@ Uncommitted changes, and installed modules without code, SHALL be recorded as fi
 
 - **WHEN** an installed module's manifest declares `external_dependencies = {'python': ['OpenSSL', 'zeep']}`
 - **THEN** `pyOpenSSL` and `zeep` are recorded as the source's Python dependencies
+
+#### Scenario: A repository whose configuration names programs
+
+- **WHEN** the delivered `.git` sets `core.fsmonitor`, a filter, a signature program, a hook or a remote to fetch
+  missing objects from, in itself, in a file it includes or in a submodule
+- **THEN** none of them runs, and the repository's state is recorded as usual
 
 #### Scenario: Production runs code the repository does not hold
 

@@ -269,6 +269,25 @@ def test_reading_a_client_repository_never_reaches_its_remote():
     assert "redact_url" in source
 
 
+def test_only_the_keys_that_name_no_program_pass_from_a_client_repository():
+    from odoo_dwg import system
+    for key in ("core.repositoryformatversion", "core.autocrlf", "extensions.objectformat",
+                "branch.12.0.merge", "remote.origin.fetch"):
+        assert system._CLIENT_GIT_KEYS.fullmatch(key), key
+    for key in ("core.fsmonitor", "core.hookspath", "core.sshcommand", "core.pager", "core.worktree",
+                "filter.x.clean", "filter.remote.y.fetch.process", "gpg.program", "log.showsignature",
+                "include.path", "extensions.partialclone", "remote.origin.promisor",
+                "remote.origin.uploadpack", "remote.origin.url", "submodule.part.update"):
+        assert not system._CLIENT_GIT_KEYS.fullmatch(key), key
+
+
+def test_a_directory_that_is_not_a_repository_has_no_state(tmp_path):
+    from odoo_dwg import system
+    assert system.repo_state(tmp_path) == {}
+    (tmp_path / ".git").write_text("not a git directory\n", encoding="utf-8")
+    assert system.repo_state(tmp_path) == {}
+
+
 def test_a_command_too_long_to_be_an_argument_runs_from_a_script(tmp_path, monkeypatch):
     import tempfile
 
