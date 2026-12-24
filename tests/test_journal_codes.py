@@ -103,7 +103,7 @@ def env(tmp_path, monkeypatch) -> MigrationEnv:
 
 def _run(env, monkeypatch):
     plans = []
-    monkeypatch.setattr(wi, "apply_if_confirmed", lambda commands: plans.append(commands) or False)
+    monkeypatch.setattr(wi, "apply_if_confirmed", lambda commands, *read: plans.append(commands) or False)
     monkeypatch.setattr(wi, "ask_text", lambda *a, **k: "ACME")
     monkeypatch.setattr(wi, "psql_rows", lambda *a, **k: ROWS)
     wi.find_journal_codes(env)

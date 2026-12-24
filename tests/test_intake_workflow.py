@@ -9,6 +9,7 @@ import pytest
 from odoo_dwg import findings as fl
 from odoo_dwg import intake as it
 from odoo_dwg.models import MigrationEnv
+from odoo_dwg.workflows import common
 from odoo_dwg.workflows import intake as wi
 
 COMMIT = "c" * 40
@@ -27,7 +28,7 @@ def written(monkeypatch) -> list:
     """What the recording plan would write, applied for real so the test can read it."""
     plans: list = []
 
-    def apply(commands):
+    def apply(commands, *read):
         plans.append(commands)
         return False
     monkeypatch.setattr(wi, "apply_if_confirmed", apply)
@@ -68,20 +69,23 @@ def test_classifying_the_archive_records_the_clients_dirs_and_what_is_off(env, m
     _archive(root)
     conf = tmp_path / "odoo.conf"
     conf.write_text("[options]\naddons_path = /srv/src/core/odoo/addons,/srv/src/custom,"
-                    "/srv/src/oca,/srv/src/core/addons\n")
+                    "/srv/src/oca,\n  /srv/src/acme_l10n.es,/srv/src/core/addons\n")
     _answers(monkeypatch, str(conf), "ACME")
     monkeypatch.setattr(wi, "psql_rows", lambda *a, **k: [["base"], ["acme_sale"],
                                                            ["partner_registry"], ["lost"]])
     monkeypatch.setattr(wi, "repo_state", lambda path: {
         "remote": "https://github.com/acme/custom.git", "dirty": "acme_sale/models.py"}
-        if str(path).endswith("custom") else {})
+        if str(path).endswith("custom") else {"dirty": "x.py"} if str(path).endswith("acme_l10n.es") else {})
+    (root / "acme_l10n.es" / "acme_x").mkdir(parents=True)
+    (root / "acme_l10n.es" / "acme_x" / "__manifest__.py").write_text("{}")
     wi.classify_archive(env)
     files = _files(written[0])
     record = it.parse_intake(files[str(env.intake_file)])
-    assert record.addons_dirs == ("custom", "oca") and record.core_dir == "core"
+    assert record.addons_dirs == ("custom", "oca", "acme_l10n.es") and record.core_dir == "core"
     ledger = fl.parse_ledger(files[str(env.findings_ledger)])
     ids = {f.id for f in ledger.findings}
-    assert {"intake-archive", "intake-installed-without-code", "intake-uncommitted-custom"} <= ids
+    assert {"intake-archive", "intake-installed-without-code", "intake-uncommitted-custom",
+            "intake-uncommitted-acme-l10n-es"} <= ids
     missing = next(f for f in ledger.findings if f.id == "intake-installed-without-code")
     assert missing.evidence == {"modules": ["lost"]}  # the legacy manifest was found
     assert all(f.audience == "internal" for f in ledger.findings)
@@ -241,7 +245,7 @@ def _ledger_of(plans) -> fl.Ledger:
 
 def test_the_reader_role_of_an_existing_role_hides_the_views_that_read_a_secret(env, monkeypatch, capsys):
     plans: list = []
-    monkeypatch.setattr(wi, "apply_if_confirmed", lambda commands: plans.append(commands) or True)
+    monkeypatch.setattr(wi, "apply_if_confirmed", lambda commands, *read: plans.append(commands) or True)
     monkeypatch.setattr(wi, "psql_scalar", lambda *a, **k: "1")
     rows = {it.READER_COLUMNS_SQL: [["res_users", "id"], ["res_users", "password"], ["v_user", "note"]],
             it.READER_VIEWS_SQL: [["v_user", "res_users", "password"]]}
@@ -293,7 +297,7 @@ def test_availability_fetches_all_of_oca_only_for_the_steps_with_gaps(env, monke
                         ["web", "web-extra"])
     plans: list = []
 
-    def apply(commands):
+    def apply(commands, *read):
         plans.append(commands)
         return True
     monkeypatch.setattr(wi, "apply_if_confirmed", apply)
@@ -327,3 +331,37 @@ def test_the_scan_reports_hits_and_refuses_with_a_broken_scanner(env, monkeypatc
     before = len(written)
     wi.scan_custom(env)
     assert len(written) == before and "fails its own control" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("present, severity", [(("ab/one", "cd/two"), "info"), (("ab/one",), "high"), ((), None)])
+def test_a_filestore_is_compared_with_the_attachments(env, monkeypatch, written, capsys, present, severity):
+    store = env.data_dir / "filestore" / "ACME_original"
+    for name in present:
+        (store / name).parent.mkdir(parents=True, exist_ok=True)
+        (store / name).write_text("x")
+    monkeypatch.setattr(wi, "psql_rows", lambda *a, **k: [["ab/one"], ["cd/two"]])
+    _answers(monkeypatch, "ACME")
+    wi._check_filestore(env, env.intake, store)
+    if severity is None:
+        assert not written and "another database's" in capsys.readouterr().out
+        return
+    ledger = fl.parse_ledger(_files(written[0])[str(env.findings_ledger)])
+    assert [(f.id, f.severity) for f in ledger.findings] == [("intake-filestore", severity)]
+
+
+def test_a_ledger_changed_while_the_plan_waited_is_not_written_over(env, monkeypatch, tmp_path):
+    ledger = tmp_path / "findings.json"
+    ledger.write_text("mine")
+    applied = []
+
+    def yes(*a):
+        ledger.write_text("someone else's")
+        return True
+    monkeypatch.setattr(common, "ask_bool", yes)
+    monkeypatch.setattr(common, "preview_commands", lambda commands: None)
+    monkeypatch.setattr(common, "apply_commands", applied.append)
+    with pytest.raises(RuntimeError, match="changed after it was read"):
+        common.apply_if_confirmed(["x"], tmp_path, (ledger, "mine"))
+    assert not applied
+    monkeypatch.setattr(common, "ask_bool", lambda *a: True)
+    assert common.apply_if_confirmed(["x"], tmp_path, (ledger, "someone else's")) and applied

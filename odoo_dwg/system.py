@@ -305,6 +305,19 @@ def read_text(path: str) -> str | None:
         return None
 
 
+@contextlib.contextmanager
+def held(directory: Path):
+    """Keep other runs of this tool out of a directory's files while one is read, changed and written."""
+    import fcntl  # Linux only, as what this tool runs
+
+    handle = os.open(directory, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
+
+
 def is_wsl() -> bool:
     """Whether this host is a WSL distribution, which shares its network with the others."""
     return "microsoft" in (read_text("/proc/sys/kernel/osrelease") or "").lower()

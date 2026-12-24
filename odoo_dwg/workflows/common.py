@@ -3,25 +3,35 @@ redirecting a rehearsal database's mail to the local capture."""
 
 from __future__ import annotations
 
+import contextlib
+from pathlib import Path
+
 from .. import egress, neutralise, planners
 from ..i18n import t, tf
 from ..models import DB_NAME_RE
 from ..prompts import ask_bool, ask_text, confirm_with_phrase
-from ..system import apply_commands, preview_commands, psql_rows, psql_scalar
+from ..system import apply_commands, held, preview_commands, psql_rows, psql_scalar, read_text
 from ..ui import level_text
 
 
-def apply_if_confirmed(commands: list) -> bool:
+def apply_if_confirmed(commands: list, root: Path | None = None, read: tuple[Path, str | None] | None = None) -> bool:
     """Preview, confirm and apply. True only when the plan ran to completion
-    (a failing command raises from apply_commands)."""
+    (a failing command raises from apply_commands).
+
+    ``read`` is a file that the plan rewrites, and the text it was made from: if another run changed it
+    while this one waited for an answer, nothing is written. ``root`` is the environment it is in."""
     if not commands:
         print(level_text("INFO", t("Nothing to do.")))
         return False
     preview_commands(commands)
-    if ask_bool("Apply this plan now?", False):
+    if not ask_bool("Apply this plan now?", False):
+        return False
+    with held(root) if root and root.is_dir() else contextlib.nullcontext():
+        if read and read_text(str(read[0])) != read[1]:
+            raise RuntimeError(tf("{} changed after it was read. Nothing was written: do it again.", str(read[0])))
         apply_commands(commands)
-        return True
-    return False
+    return True
+
 
 def _database_to_act_on(prompt: str) -> str:
     """A database name from the operator, refused unless PostgreSQL would accept

@@ -848,6 +848,17 @@ _ES: dict[str, str] = {
         "El archivo tiene los addons del core, no el código propio de Odoo (odoo/): un cambio ahí no se puede ver.",
     "Client filestore archive (.tar/.tar.gz)": "Archivo del filestore del cliente (.tar/.tar.gz)",
     "Identify the client's core first.": "Identifica primero el core del cliente.",
+    "Odoo could not read this configuration file: {}": "Odoo no podría leer este archivo de configuración: {}",
+    "{} changed after it was read. Nothing was written: do it again.":
+        "{} cambió después de leerlo. No se ha escrito nada: repítelo.",
+    "Finding {} brought up to date: nobody had decided on it.":
+        "Hallazgo {} puesto al día: nadie había decidido sobre él.",
+    "Finding {} added: what was decided on the earlier one stays.":
+        "Hallazgo {} añadido: lo decidido sobre el anterior se queda.",
+    "None of the {} files that {} names is here: this filestore is another database's. Delete {} and unpack the right one.":
+        "No está ninguno de los {} archivos que nombra {}: este filestore es de otra base. Borra {} y descomprime el correcto.",
+    "{} PDF downloads in the log do not say which document: Odoo's web client never does. A document without other prints is recorded as unknown, not as unused.":
+        "{} descargas de PDF del registro no dicen de qué documento son: el cliente web de Odoo nunca lo dice. Un documento sin más impresiones queda como desconocido, no como sin usar.",
     "Finding {} is already in the ledger; left as it is.":
         "El hallazgo {} ya está en el registro; se deja como está.",
     "Client odoo.conf": "odoo.conf del cliente",

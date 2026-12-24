@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from odoo_dwg import carry, templates
 from odoo_dwg.models import MigrationEnv, ModuleDecision, decisions_from_json, decisions_to_json
@@ -241,6 +243,25 @@ def test_decide_appends_and_keeps_a_bare_list():
     data = json.loads(decide.merged(json.dumps([_entry("a", "kept")]), entry))
     assert isinstance(data, list) and data[1]["to"] == ["x"]
     assert json.loads(decide.merged("", entry)) == {"decisions": [entry]}
+
+
+def test_decisions_written_at_once_are_all_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(MigrationEnv, "base_dir", str(tmp_path))
+    env = MigrationEnv(source="12.0", target="18.0")
+    env.root.mkdir(parents=True)
+
+    def write(name):
+        entry = decide.build_entry(name, "12.0", "18.0", "dropped", [], "", "2026-09-25")
+
+        def merge(text):
+            time.sleep(0.02)  # the other has time to read the same text
+            return decide.merged(text, entry)
+        return decide._write(env, merge, True)
+
+    names = [f"m{n}" for n in range(6)]
+    with ThreadPoolExecutor() as pool:
+        assert set(pool.map(write, names)) == {0}
+    assert {e["module"] for e in json.loads(env.decisions_file.read_text())["decisions"]} == set(names)
 
 
 def test_decide_refuses_an_unreadable_file():

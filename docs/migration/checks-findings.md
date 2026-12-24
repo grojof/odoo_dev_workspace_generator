@@ -35,7 +35,7 @@ run it:
 | Bank statement lines imported twice | sources up to 13.0 | found, by the intake's proof |
 | Unreconciled lines matching a payment posted on the bank account | sources up to 13.0 | found, split by closed and open periods; from 14.0 the bank counts each twice |
 | Unreconciled lines of closed periods | sources up to 13.0 | information: carrying them is the accountant's decision |
-| Declared unique and check constraints PostgreSQL does not have | any | found; names compared as PostgreSQL truncates them, foreign keys not read |
+| Declared unique and check constraints PostgreSQL does not have | any | found; with 19.0's unique indexes; long names compared as PostgreSQL or Odoo cuts them, foreign keys not read |
 | Required fields left empty | any | found on active records; archived-only is information; binaries by their attachment. With the read-only role, fields it may not read are named as not checked |
 | Statement lines stored as reconciled with a line still in suspense | from 14.0 | found; the same selection as the 14.0 repair |
 | Saved filters and exports naming fields the database lacks | any | found; paths followed through relations, domains parsed and never evaluated |

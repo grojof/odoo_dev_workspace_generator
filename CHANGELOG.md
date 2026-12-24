@@ -91,6 +91,17 @@ All notable changes to this project are documented here. The format is based on
   are now shared before it, and listed.
 - **Spanish 17.0 databases reach 18.0.** OpenUpgrade stopped on Facturae's administrative centres, which Odoo 17.0
   installs by itself. The step also says how many electronic-invoicing certificates you must load again in 18.0.
+- **The audit of the client's modules no longer says "not used" of a document printed every day.** Odoo's screens
+  download every PDF from one address that does not name the document, so no print was counted. Now it says *prints
+  unknown*. **If you dropped a client's report because of this audit, check it with the client.**
+- **The intake reads what is there:**
+  - an `addons_path` written on several lines was read up to the first, and its modules were given as without code;
+  - every active scheduled job was given as overdue;
+  - a filestore of another database was accepted, and so was one with files missing;
+  - a step run again on a newer copy left the old figures in the ledger;
+  - a directory with `_` or `.` in its name, with changes without a commit, stopped the classification.
+- **Two `migrate decide --write` at once keep both decisions.** The last one undid the other.
+- **`migrate audit` finds a missing unique index in 19.0**, such as the one that stops two invoices with one number.
 - **A new migration environment to 18.0 or later works again.** OpenUpgrade 18.0 calls a function of
   `openupgradelib` that is not in the version published on PyPI, so the step stopped at `base`. The library now
   comes from its repository, as OpenUpgrade installs it. **If your 18.0 step stops with `has no attribute

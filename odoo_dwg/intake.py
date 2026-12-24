@@ -14,12 +14,14 @@ Pure: parsing, classification and matching. Running ``pg_restore``, ``git`` and
 
 from __future__ import annotations
 
+import configparser
 import hashlib
 import json
 import re
 from dataclasses import dataclass, field
 
 from . import neutralise, retire
+from .i18n import tf
 from .models import CORE_FLAVOURS, MODULE_NAME_RE
 
 INTAKE_SCHEMA = 1
@@ -373,12 +375,15 @@ def hidden_columns(columns: list[tuple[str, str]]) -> list[tuple[str, str]]:
 # --- the add-ons archive ---------------------------------------------------------------
 
 def conf_addons_path(conf_text: str) -> list[str]:
-    """The ``addons_path`` entries of an ``odoo.conf``, in order."""
-    for line in conf_text.splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key.strip() == "addons_path":
-            return [p.strip().rstrip("/") for p in value.split(",") if p.strip()]
-    return []
+    """The ``addons_path`` entries of an ``odoo.conf``, in order, read as Odoo reads it: the value may
+    go on in the lines below, indented."""
+    conf = configparser.RawConfigParser(strict=False)
+    try:
+        conf.read_string(conf_text)
+    except configparser.Error as error:
+        raise ValueError(tf("Odoo could not read this configuration file: {}", str(error).splitlines()[0])) from error
+    entries = conf.get("options", "addons_path", fallback="").split(",")
+    return [entry.strip().rstrip("/") for entry in entries if entry.strip()]
 
 
 @dataclass(frozen=True)
@@ -712,7 +717,9 @@ def best_commit(client: dict[str, str],
 SURVEY_SQL = {
     "crons": ("SELECT coalesce(cron_name, ''), interval_number || ' ' || interval_type, "
               "to_char(nextcall, 'YYYY-MM-DD HH24:MI'), "
-              "greatest(0, floor(extract(epoch FROM now() - nextcall) / 86400))::int "
+              # Odoo stores it in UTC. Empty when it is still to come.
+              "CASE WHEN nextcall <= now() AT TIME ZONE 'UTC' THEN "
+              "floor(extract(epoch FROM (now() AT TIME ZONE 'UTC') - nextcall) / 86400)::int::text ELSE '' END "
               "FROM ir_cron WHERE active ORDER BY nextcall"),
     "queue": ("SELECT coalesce(channel, ''), state, count(*) FROM queue_job "
               "GROUP BY 1, 2 ORDER BY 1, 2"),
@@ -740,7 +747,7 @@ def read_mail_queue(rows: list[list[str]]) -> list[MailQueue]:
 
 def overdue_crons(rows: list[list[str]]) -> list[list[str]]:
     """``[name, every, next call, days overdue]`` for the active crons past their call."""
-    return [row[:4] for row in rows if len(row) >= 4 and row[3].isdigit() and int(row[3]) >= 0]
+    return [row[:4] for row in rows if len(row) >= 4 and row[3].isdigit()]
 
 
 # --- modules along the chain ----------------------------------------------------------
@@ -1022,10 +1029,28 @@ def print_name_prefix(expression: str) -> str:
 
 #: A request for a document, in an Odoo (werkzeug) or a proxy (combined) access log.
 _PRINT_RE = re.compile(r'"(?:GET|POST) /report/(?:pdf|html)/([A-Za-z0-9_.]+)/')
+#: How the web client downloads every PDF. The document's name is in the body, which no log has.
+_DOWNLOAD_RE = re.compile(r'"(?:GET|POST) /report/download[ ?]')
 _ODOO_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}) ")
 _COMBINED_DATE_RE = re.compile(r"\[(\d{2})/([A-Za-z]{3})/(\d{4}):")
 _MONTHS = {m: i for i, m in enumerate(
     ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
+
+
+def _log_day(line: str) -> str:
+    """The date of a line of an access log, or an empty text."""
+    odoo = _ODOO_DATE_RE.match(line)
+    if odoo:
+        return odoo.group(1)
+    combined = _COMBINED_DATE_RE.search(line)
+    if combined and combined.group(2) in _MONTHS:
+        return f"{combined.group(3)}-{_MONTHS[combined.group(2)]:02d}-{combined.group(1)}"
+    return ""
+
+
+def unnamed_downloads(log: str, since: str) -> int:
+    """PDFs downloaded since the date, or undated, without a word of which document."""
+    return sum((_log_day(line) or since) >= since for line in log.splitlines() if _DOWNLOAD_RE.search(line))
 
 
 def report_prints(log: str, since: str) -> dict[str, tuple[int, int]]:
@@ -1040,16 +1065,10 @@ def report_prints(log: str, since: str) -> dict[str, tuple[int, int]]:
         if not match:
             continue
         counts = out.setdefault(match.group(1), [0, 0])
-        odoo = _ODOO_DATE_RE.match(line)
-        combined = _COMBINED_DATE_RE.search(line)
-        if odoo:
-            day = odoo.group(1)
-        elif combined and combined.group(2) in _MONTHS:
-            day = f"{combined.group(3)}-{_MONTHS[combined.group(2)]:02d}-{combined.group(1)}"
-        else:
+        day = _log_day(line)
+        if not day:
             counts[1] += 1
-            continue
-        if day >= since:
+        elif day >= since:
             counts[0] += 1
     return {name: (c[0], c[1]) for name, c in out.items()}
 
@@ -1072,16 +1091,20 @@ def audit_label(rows: list[AuditRow], since: str) -> str:
     - *in use, undated*: no dated use, but a wizard was opened or a many2many link is set.
       A sequence counts openings, not when, and a link table has no dates; hidden menus
       set years ago are in effect today;
+    - *prints unknown*: nothing else says it is used, and the log has PDF downloads that do not
+      name their document (``since`` is ``?``);
     - *not used since <date>*: it holds data, none of it written since;
     - *no data*: nothing it created holds anything. Files its code writes as attachments,
       rather than through a document, are not attributed to it."""
     def some(value: str) -> bool:
-        return value not in ("", "0")
+        return value not in ("", "0", "?")
 
     if any(r.kind in ("field", "model", "document") and some(r.since) for r in rows):
         return "in use"
     if any(r.kind in ("wizard", "m2m") and some(r.total) for r in rows):
         return "in use, undated"
+    if any(r.kind == "document" and r.since == "?" for r in rows):
+        return "prints unknown"
     if any(r.kind in ("field", "model", "document") and some(r.total) for r in rows):
         return f"not used since {since}"
     return "no data"

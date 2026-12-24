@@ -16,6 +16,17 @@ The record SHALL hold:
 Without the record, the environment SHALL behave as it does without an intake. A record the tool cannot
 read SHALL be refused with its problems named, never half-used.
 
+A step MAY be run again, on a newer copy. A finding that says the same SHALL be left as it is. One that says
+something else SHALL be brought up to date while it is pending and nobody has written in it. If not, what was decided
+SHALL stay, and the new content SHALL be added as another finding, `<id>-2` and so on.
+
+If the ledger changed while the step waited for confirmation, the step SHALL write nothing and say so.
+
+#### Scenario: A newer copy, after a decision
+
+- **WHEN** the client decided to purge 9 failed mails, and the survey of a newer copy finds 12
+- **THEN** the decision on the 9 stays, and `intake-mail-failed-2` is added, pending
+
 #### Scenario: No intake yet
 
 - **WHEN** an environment has no `intake.json`
@@ -100,6 +111,9 @@ The role's password SHALL be random. It SHALL be written only to the operator's 
 
 The system SHALL unpack a client's add-ons archive into the environment's `client-src/`, read-only, and
 SHALL classify it.
+
+The client's `addons_path` SHALL be read as Odoo reads it: from the section `[options]`, and with the lines the value
+goes on in.
 
 **Per directory of the client's `addons_path`:**
 - the git remote, branch and commit;
@@ -217,8 +231,8 @@ as findings everything in it that can act on the outside world.
 - the severity the catalogue declares for that rule.
 
 **Tables.** The survey SHALL also record:
-- the active crons, with how overdue each one is. Every cron whose next call is already past fires at the
-  first start;
+- the active crons, with how overdue each one is, and nothing for one whose next call, stored in UTC, is still to
+  come. Every cron whose next call is already past fires at the first start;
 - queued jobs, by channel and state;
 - the outgoing mail queue, by state.
 
@@ -238,6 +252,23 @@ it. If the survey cannot read something, it SHALL say "could not tell", never "c
 - **WHEN** the outgoing mail queue holds messages in the exception state
 - **THEN** a finding records how many there are and the span of their dates, and says that a retry would
   send them
+
+### Requirement: The filestore is the reference's own
+
+The system SHALL unpack a filestore into `data/filestore/<reference>`, never over one that exists, and then compare it
+with the files that the reference's attachments name. It SHALL record how many are there. Files missing SHALL be a
+finding of high severity, with their names in a table. When none is there, the filestore is another database's: the
+step SHALL say so, say what to delete, and record nothing.
+
+#### Scenario: A filestore older than the dump
+
+- **WHEN** 3 of the 900 files that the attachments name are not in the filestore
+- **THEN** a finding of high severity says so, and a table names the 3
+
+#### Scenario: Another database's filestore
+
+- **WHEN** no file that the attachments name is in the filestore
+- **THEN** the step says that it is another database's
 
 ### Requirement: Every installed module is checked at every step, across all OCA repositories
 
@@ -392,6 +423,7 @@ record:
 
 A module SHALL be labelled from that evidence:
 - *no data* when nothing it created holds a value or a row, and no wizard of it was ever opened;
+- *prints unknown* when nothing says it is used, it has a document, and the log has downloads that name none;
 - *not used since <date>* when it holds data but none was written since the date and no print of its
   documents was counted since it;
 - otherwise *in use*.
@@ -405,6 +437,10 @@ Given a web access log (Odoo's own or a proxy's), the step SHALL count, per docu
 `/report/<pdf|html>/<document>/` since the date. A print is not recorded anywhere else: Odoo stores no row
 for it, and a production log at `log_level = warn` sets `werkzeug:WARNING` and records no request.
 
+Odoo's web client downloads every PDF through `POST /report/download`, with the document's name in the body, which no
+log has. The step SHALL count those requests and say how many there are. A document with no other print and no saved
+PDF SHALL then be recorded as unknown (`?`), never as zero.
+
 The step SHALL record the table and one finding. If it cannot read the reference, it SHALL say it could
 not tell, and record nothing.
 
@@ -417,6 +453,11 @@ not tell, and record nothing.
 
 - **WHEN** the access log holds three `GET /report/pdf/acme_reports.invoice/42` requests since the date
 - **THEN** that document's prints are three, and its module is in use
+
+#### Scenario: A document printed from Odoo
+
+- **WHEN** the access log holds 40 `POST /report/download` requests since the date, and none that names the document
+- **THEN** its prints are unknown, and a module with nothing else in use is labelled *prints unknown*
 
 #### Scenario: A document under another module's namespace
 

@@ -680,7 +680,35 @@ def test_prints_are_counted_from_either_access_log_format():
     assert it.report_prints(log, "2025-01-01") == {"acme.invoice": (2, 0), "acme.slip": (0, 1)}
 
 
+def test_a_download_from_the_web_client_is_counted_apart_without_a_name():
+    """Its request is ``POST /report/download``: the document is in the body (``web``, 12.0 to 20.0)."""
+    log = "\n".join([
+        '10.0.0.1 - - [03/Mar/2026:10:00:00 +0100] "POST /report/download HTTP/1.1" 200 5120',
+        '10.0.0.1 - - [03/Mar/2024:10:00:00 +0100] "POST /report/download HTTP/1.1" 200 5120',
+        'no date "POST /report/download HTTP/1.1"',
+        '2026-02-01 10:00:01,120 12 INFO db werkzeug: 10.0.0.1 - - "GET /report/pdf/acme.invoice/42 HTTP/1.1" 200 -'])
+    assert it.unnamed_downloads(log, "2025-01-01") == 2
+    assert it.report_prints(log, "2025-01-01") == {"acme.invoice": (1, 0)}
+
+
+@pytest.mark.parametrize("conf, entries", [
+    ("[options]\naddons_path = /a/odoo/addons,\n    /a/custom/,\n    /a/web\ndb_name = x\n",
+     ["/a/odoo/addons", "/a/custom", "/a/web"]),
+    ("[options]\n; addons_path = /old\naddons_path=/a\n[queue_job]\naddons_path = /no\n", ["/a"]),
+    ("[options]\ndb_name = x\n", [])])
+def test_the_addons_path_is_read_as_odoo_reads_it(conf, entries):
+    assert it.conf_addons_path(conf) == entries
+
+
+def test_a_configuration_odoo_could_not_read_is_said():
+    with pytest.raises(ValueError, match="could not read"):
+        it.conf_addons_path("addons_path = /a\n")
+
+
 @pytest.mark.parametrize("rows, label", [
+    ([it.AuditRow("m", "document", "m.r", "", "?")], "prints unknown"),
+    ([it.AuditRow("m", "field", "a.b", "5", "0"), it.AuditRow("m", "document", "m.r", "", "?")], "prints unknown"),
+    ([it.AuditRow("m", "field", "a.b", "5", "2"), it.AuditRow("m", "document", "m.r", "", "?")], "in use"),
     ([it.AuditRow("m", "field", "a.b", "5", "0", "2024-07-31")], "not used since 2025-01-01"),
     ([it.AuditRow("m", "field", "a.b", "5", "2", "2026-01-01")], "in use"),
     ([it.AuditRow("m", "wizard", "a.w", "1530")], "in use, undated"),

@@ -45,7 +45,7 @@ def env(tmp_path, monkeypatch) -> MigrationEnv:
 
 def test_the_step_records_the_table_the_sql_and_a_finding(env, monkeypatch):
     plans = []
-    monkeypatch.setattr(wi, "apply_if_confirmed", lambda commands: plans.append(commands) or False)
+    monkeypatch.setattr(wi, "apply_if_confirmed", lambda commands, *read: plans.append(commands) or False)
     monkeypatch.setattr(wi, "ask_text", lambda *a, **k: "ACME")
     answers = {it.BANK_LINES_STATS_SQL: [["10", "9", "500", "120", "7"]], it.BANK_LOCKED_SQL: LOCKED}
     monkeypatch.setattr(wi, "psql_rows", lambda sql, *a, **k: answers.get(sql, ROWS))

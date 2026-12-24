@@ -210,16 +210,22 @@ def bank_closed_lines_result(rows: list[list[str]], duplicates: set[int]) -> Res
 # --- constraints -----------------------------------------------------------------------------
 
 #: ``model, constraint, definition, module``: unique and check constraints of installed
-#: modules whose table exists, with no constraint and no index of their (truncated) name.
+#: modules whose table exists, with no constraint and no index of their name. From 19.0 on a unique
+#: index is a type of its own, ``i``, with the plain ones. A name over 63 characters is cut by
+#: PostgreSQL, or, from 17.0 on, by Odoo: 54 of them, ``_`` and a checksum.
 #: Foreign keys are not read: the table keeps rows for tables long gone.
 CONSTRAINTS_MISSING_SQL = r"""
 SELECT m.model, c.name,
        regexp_replace(coalesce(c.definition, ''), '[\t\n\r]+', ' ', 'g'), mm.name
 FROM ir_model_constraint c JOIN ir_model m ON m.id = c.model
 JOIN ir_module_module mm ON mm.id = c.module AND mm.state = 'installed'
-WHERE c.type = 'u' AND to_regclass(quote_ident(replace(m.model, '.', '_'))) IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM pg_constraint p WHERE p.conname = left(c.name, 63))
-  AND NOT EXISTS (SELECT 1 FROM pg_class i WHERE i.relkind = 'i' AND i.relname = left(c.name, 63))
+WHERE (c.type = 'u' OR c.type = 'i' AND c.definition ILIKE 'UNIQUE%')
+  AND to_regclass(quote_ident(replace(m.model, '.', '_'))) IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM (SELECT conname AS name FROM pg_constraint
+                   UNION ALL SELECT relname FROM pg_class WHERE relkind = 'i') p
+    WHERE p.name = left(c.name, 63)
+       OR length(c.name) > 63 AND p.name ~ '_[0-9a-f]{8}$' AND left(p.name, 54) = left(c.name, 54))
 ORDER BY 1, 2"""
 
 
