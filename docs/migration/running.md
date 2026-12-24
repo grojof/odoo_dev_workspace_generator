@@ -543,6 +543,16 @@ A field with the same name and another meaning is not seen: an invoice's `name` 
 12.0 and is its number from 13.0, and its `state` no longer says paid. Check exports made on invoices by
 hand.
 
+### Several companies: their contacts before the 15.0 step
+
+Up to 12.0, the contact of a new company belonged to the company of whoever created it. From 13.0 on it belongs to
+none, and a warehouse refuses an address of another company. OpenUpgrade 15.0 writes on every warehouse, so a
+database with two companies and Inventory stopped there with "Incompatible companies on records".
+
+Before the step the driver leaves the contacts of the companies and of their warehouses without a company, as Odoo
+creates them now, and lists them in `logs/15.0-company-contacts.tsv` (`repair company-contacts` in the step
+record). **Every company sees those contacts from then on.** The other contacts keep their company.
+
 ### Spanish databases: Facturae before the 18.0 step
 
 Odoo 17.0 installs Facturae by itself on a Spanish database, in three modules. 18.0 has one, and OpenUpgrade 18.0

@@ -60,6 +60,9 @@ All notable changes to this project are documented here. The format is based on
   installs, the invoice-matching rule and the stock valuation, which is now aligned at 18.0.
 - **Migrations to 18.0 or later end from 15.0, 16.0 and 17.0, and without Accounting or Inventory.** The repairs read
   columns and tables those databases do not have. A repair of a module that is not installed is now left out.
+- **Databases with several companies pass 15.0.** Up to 12.0 the contact of a second company belonged to the first,
+  and the step stopped with `Incompatible companies on records`. The contacts of the companies and their warehouses
+  are now shared before it, and listed.
 - **Spanish 17.0 databases reach 18.0.** OpenUpgrade stopped on Facturae's administrative centres, which Odoo 17.0
   installs by itself. The step also says how many electronic-invoicing certificates you must load again in 18.0.
 - **A new migration environment to 18.0 or later works again.** OpenUpgrade 18.0 calls a function of
