@@ -38,6 +38,11 @@ openspec validate --specs           # capability specs well-formed
 python -m odoo_dwg --help           # CLI smoke test
 ```
 
+`main` only changes through a pull request, merged with squash. GitHub runs these checks on it
+(`.github/workflows/checks.yml`), and every `tools/verify_*.py` below except the ones that need the network,
+clones of Odoo or a host they may change: run those yourself. A new verifier runs there without being listed;
+one with such a need goes in that file's exclusion.
+
 Real end-to-end validation happens on a Linux host (WSL Ubuntu 24.04 is the reference box).
 
 **A stub must be able to disagree with the code it stands in for.** Two bugs reached a real host past a
@@ -93,7 +98,8 @@ python tools/verify_menu_references.py           # keep and put back rows pointi
 | `verify_generated_shell.py` | `shellcheck` on the host |
 | `verify_pg_hba_trust.py`, `verify_mail_capture.py`, `verify_migration_tester.py`, `verify_neutralisation.py`, `verify_migration_audit.py`, `verify_grouped_invoice_lines.py`, `verify_source_taxes.py`, `verify_group_tax_accounts.py`, `verify_filed_declarations.py`, `verify_retired_modules.py`, `verify_migrated_payments.py`, `verify_menu_references.py`, `verify_intake.py` (also `git` and `tar`) | the host's PostgreSQL binaries; each runs a cluster of its own |
 | `verify_neutralise_sources.py` | the local clones under `~/odoo-migrations/.repos` (`git` may fetch an OCA file it cites) |
-| `verify_migration_driver.py`, `verify_demo_seed.py` | nothing but `bash` |
+| `verify_migration_driver.py` | `bash`, and `pytest` in the Python that runs it |
+| `verify_demo_seed.py` | nothing but `bash` |
 | `verify_promoted_modules.py` | nothing but `bash` and `git` |
 
 `verify_demo_seed.py` executes the generated `seed_demo.sh` against stub `createdb`/`psql`/`pg_dump` and

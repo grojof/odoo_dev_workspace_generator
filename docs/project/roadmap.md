@@ -380,17 +380,11 @@ items are host-dependent.
   profile option. The earlier note here (a full clone "~394 MB") was wrong by an order of magnitude: measured
   full single-branch clones were 4.2 GB (Odoo 14) and 5.7 GB (Odoo 18), almost all history; shallow ones are
   0.9 and 1.3 GB. `git fetch --unshallow` restores history for whoever needs it, and refreshing still works.
-- ~~CI workflow~~ — **not planned for now** (decided 2026-09-17). The case for it was testing the declared
-  Python floor, which the reference box did not run; since `lighten-scope` the floor (3.12) *is* the reference
-  box's Python, so that case is gone, and runners would buy ceremony rather than safety on a
-  single-developer repo. Cost was never the
-  obstacle: this repo is private, so minutes come out of the account allowance, but each job rounds up to a
-  whole minute and the whole matrix would bill roughly 5–6 minutes per push — a few percent of a free tier.
-  The one thing with no local substitute is drift in the support matrix, which is triggered by *Odoo*
-  changing, not by this repo; a scheduled job was considered and dropped because GitHub disables scheduled
-  workflows in repos with 60 days of inactivity, which is precisely when the alert would matter.
-  `tools/verify_support_matrix.py` is a documented manual habit instead. Revisit if more people contribute
-  (then PR gating earns its keep) or if the repo goes public (Actions is free there).
+- ~~CI workflow~~ — **done** (2026-12-24). It was set aside on 2026-09-17, while the repository was private, until
+  more people contributed or it went public; it is public now. Every pull request runs the unit tests, the lint,
+  the specs and the verifiers that need no network, on Ubuntu 24.04, and `main` requires it. Drift in the support
+  matrix is still a manual habit (`tools/verify_support_matrix.py`): it comes from *Odoo* changing, and GitHub
+  disables scheduled workflows after 60 days without activity, precisely when the alert would matter.
 - ~~Official Odoo extension support~~ — **done** (2026-09-19, change `use-official-odoo-language-server`).
   Workspaces recommend the official `Odoo.odoo` extension instead of a third-party one, turn Pylance off so
   Python is analysed once, and carry an `odools.toml` with one profile per version ≥ 14 using only the four

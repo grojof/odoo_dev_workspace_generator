@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format is based on
   and blocked every connection, `127.0.0.1` included. On WSL `FwOptions.QueueBypass` is now `true`; other hosts
   still fail closed. Apply the firewall again on each distribution that has it: `provision check` says which.
 - The documentation said OpenSnitch only sees its own distribution. It filters every one that is running.
+- **The demo seed sees its database on a server with many.** `grep -q` stopped reading at the match, and the script
+  could take that for "it does not exist": `createdb` then failed instead of the message that says what to do.
 
 ## [0.3.1] - 2026-10-09
 
