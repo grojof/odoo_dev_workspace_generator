@@ -20,6 +20,13 @@ quantity and value that bring its layers to the stock on hand at its cost, as Od
 empties and refills a product's stock. Only products whose valuation is periodic: no journal entry is
 created, and one that would be stops it all. FIFO and lot-valued products are left and listed.
 
+Average-cost products with negative stock need one thing more. On the next receipt Odoo replaces the
+cost the missing units left at with what they really cost, and it finds them by the outgoing layers
+that still owe a quantity (``_run_fifo_vacuum``: ``remaining_qty < 0``, with a stock move). The replay
+leaves none owing: five units short at 10, then ten received at 12, would cost 14 each. So the newest
+outgoing layers owe them again. Where those layers have another cost the correction would be wrong:
+they owe nothing, and the product is listed for an inventory adjustment.
+
 Pure: this module holds the shell script; the migration driver runs it.
 """
 
@@ -43,7 +50,7 @@ def applies(source_major: int, target_major: int) -> bool:
 ALIGN = f"""\
 import os
 from collections import defaultdict
-from odoo.tools import float_is_zero
+from odoo.tools import float_compare, float_is_zero
 cr = env.cr
 DESCRIPTION = {DESCRIPTION!r}
 
@@ -54,6 +61,25 @@ def scalar(sql):
 MOVES = "SELECT count(*) FROM account_move"
 COSTS = ("SELECT md5(string_agg(concat_ws('|', id, standard_price::text), ',' ORDER BY id)) "
          "FROM product_product")
+PRICE_DIGITS = env["decimal.precision"].precision_get("Product Price")
+
+def owing(product, company, missing):
+    # The newest outgoing layers that make up the missing units, and how many each owes; None
+    # when they do not, or not at the product's cost.
+    rounding, owed = product.uom_id.rounding, []
+    for layer in env["stock.valuation.layer"].sudo().search([
+            ("product_id", "=", product.id), ("company_id", "=", company.id), ("quantity", "<", 0),
+            ("stock_move_id", "!=", False)], order="create_date desc, id desc"):
+        if not layer.stock_move_id._is_out():
+            continue
+        if float_compare(layer.unit_cost, product.standard_price, precision_digits=PRICE_DIGITS):
+            return None
+        owed.append((layer.id, -min(missing, -layer.quantity)))
+        missing += owed[-1][1]
+        if float_is_zero(missing, precision_rounding=rounding):
+            return owed
+    return None
+
 before = (scalar(MOVES), scalar(COSTS))
 listed, adjusted = [], []
 for company in env["res.company"].sudo().search([]):
@@ -80,7 +106,21 @@ for company in env["res.company"].sudo().search([]):
         target = currency.round(quantity * product.standard_price)
         dq = quantity - product.quantity_svl
         dv = currency.round(target - product.value_svl)
-        if float_is_zero(dq, precision_rounding=product.uom_id.rounding) and currency.is_zero(dv):
+        aligned = float_is_zero(dq, precision_rounding=product.uom_id.rounding) and currency.is_zero(dv)
+        owed = []
+        if product.cost_method == "average" and float_compare(
+                quantity, 0.0, precision_rounding=product.uom_id.rounding) < 0:
+            cr.execute("SELECT coalesce(sum(remaining_qty), 0) FROM stock_valuation_layer "
+                       "WHERE product_id = %s AND company_id = %s AND remaining_qty < 0",
+                       [product.id, company.id])
+            if not aligned or float_compare(cr.fetchone()[0], quantity,
+                                            precision_rounding=product.uom_id.rounding):
+                owed = owing(product, company, -quantity)
+                if owed is None:
+                    listed.append(("adjust", product, "negative stock (%s) that its last deliveries do not "
+                                   "explain at its cost: bring it to zero with an inventory adjustment, or "
+                                   "its next receipt sets a wrong cost" % quantity))
+        if aligned and not owed:
             continue
         vals = {{"company_id": company.id, "product_id": product.id, "description": DESCRIPTION,
                 "quantity": dq, "unit_cost": product.standard_price, "value": dv}}
@@ -92,7 +132,11 @@ for company in env["res.company"].sudo().search([]):
                        "AND (remaining_qty <> 0 OR remaining_value <> 0)",
                        [product.id, company.id])
             vals.update(remaining_qty=max(quantity, 0.0), remaining_value=max(target, 0.0))
-        vals_list.append(vals)
+            for layer_id, quantity_owed in owed or []:
+                cr.execute("UPDATE stock_valuation_layer SET remaining_qty = %s WHERE id = %s",
+                           [quantity_owed, layer_id])
+        if not aligned:
+            vals_list.append(vals)
         adjusted.append((company, product, quantity, target, product.quantity_svl,
                          product.value_svl, dq, dv))
     env["stock.valuation.layer"].sudo().create(vals_list)
@@ -117,6 +161,10 @@ with open(os.environ["ODWG_VALUATION_LIST"], "a", encoding="utf-8") as out:
     for kind, product, why in listed:
         out.write("%s\\t%s\\t%s\\n" % (kind, product.id, why))
 cr.commit()
+adjust = sum(1 for kind, *_ in listed if kind == "adjust")
 print("[repair] valuation: %d product(s) aligned to on-hand quantity and cost, %d left, "
-      "value %+.2f" % (len(adjusted), len(listed), sum(a[7] for a in adjusted)))
+      "value %+.2f" % (len(adjusted), len(listed) - adjust, sum(a[7] for a in adjusted)))
+if adjust:
+    print("[repair] valuation: %d product(s) with negative stock to bring to zero before their next "
+          "receipt: see the list" % adjust)
 """

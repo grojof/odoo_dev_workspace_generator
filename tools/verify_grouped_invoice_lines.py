@@ -53,7 +53,7 @@ SCHEMA = """
       credit numeric, price_subtotal numeric, display_type varchar,
       exclude_from_invoice_tab boolean, old_invoice_line_id integer,
       amount_residual numeric DEFAULT 0, amount_residual_currency numeric DEFAULT 0,
-      reconciled boolean DEFAULT false);
+      reconciled boolean DEFAULT false, product_id integer, analytic_distribution jsonb);
     CREATE TABLE account_move_line_account_tax_rel (
       account_move_line_id integer REFERENCES account_move_line(id) ON DELETE CASCADE,
       account_tax_id integer, PRIMARY KEY (account_move_line_id, account_tax_id));
@@ -127,6 +127,8 @@ FIXTURE = """
              (402, 4, 700, 7, -40, -40, 0, 40, NULL, 'product', true, NULL),
              (403, 4, 700, 7, 0, 0, 0, 0, 40, 'product', false, 4001);
     INSERT INTO account_move_line_account_tax_rel VALUES (402, 1), (403, 1), (403, 2);
+    -- and the grids of both: 11 is tax 1's, 12 is tax 2's.
+    INSERT INTO account_account_tag_account_move_line_rel VALUES (402, 11), (403, 11), (403, 12);
     INSERT INTO account_invoice_line_tax VALUES (4001, 1);
 
     -- 5. One group that adds up (700) and one that does not (705): the first is repaired.
@@ -205,6 +207,21 @@ FIXTURE = """
       VALUES (1301, 13, 400, 7, 10, 10, 10, 0, NULL, 'payment_term', true, NULL),
              (1302, 13, 700, 7, -10, -10, 0, 10, NULL, 'product', true, NULL),
              (1303, 13, 700, 7, 0, 0, 0, 0, 10, 'product', false, 13001);
+    -- 14. Three items with one account and one tax: the source also grouped by analytic account and
+    --     product. The largest line belongs to none of the first two.
+    INSERT INTO account_move VALUES (14, 'INV/14', 'out_invoice', 1, 1, 100, 0, 100, 100);
+    INSERT INTO account_move_line (id, move_id, account_id, partner_id, balance, amount_currency,
+        debit, credit, price_subtotal, display_type, exclude_from_invoice_tab, old_invoice_line_id,
+        analytic_distribution, product_id)
+      VALUES (1401, 14, 400, 7, 100, 100, 100, 0, NULL, 'payment_term', true, NULL, NULL, NULL),
+             (1402, 14, 700, 7, -10, -10, 0, 10, NULL, 'product', true, NULL, '{"5": 100.0}', 1),
+             (1403, 14, 700, 7, -30, -30, 0, 30, NULL, 'product', true, NULL, '{"6": 100.0}', 2),
+             (1404, 14, 700, 7, -60, -60, 0, 60, NULL, 'product', true, NULL, NULL, 3),
+             (1405, 14, 700, 7, 0, 0, 0, 0, 10, 'product', false, 14001, '{"5": 100}', 1),
+             (1406, 14, 700, 7, 0, 0, 0, 0, 12, 'product', false, 14002, '{"6": 100}', 2),
+             (1407, 14, 700, 7, 0, 0, 0, 0, 18, 'product', false, 14003, '{"6": 100}', 2),
+             (1408, 14, 700, 7, 0, 0, 0, 0, 60, 'product', false, 14004, NULL, 3);
+    INSERT INTO account_analytic_line (amount, move_line_id) VALUES (10, 1402), (30, 1403);
     INSERT INTO account_invoice_line SELECT DISTINCT old_invoice_line_id, false FROM account_move_line
       WHERE old_invoice_line_id IS NOT NULL;
     UPDATE account_invoice_line SET aml_matched = true WHERE id = 11001;
@@ -266,7 +283,7 @@ def main() -> int:
             code, out, err = _run(cluster, "probe")
             check("the repair runs and commits", code == 0, err.strip())
             check("it says what it repaired",
-                  "8 groups repaired on 7 invoices" in err and "5 groups left" in err
+                  "9 groups repaired on 8 invoices" in err and "5 groups left" in err
                   and "1 reused zero-amount lines kept" in err, err.strip())
             check("a paid invoice of a closed period keeps OpenUpgrade's result, counted",
                   cluster.value(LINES.format(12), "probe")
@@ -284,9 +301,16 @@ def main() -> int:
                      "106:700:7:-33.35",
                   cluster.value(LINES.format(1), "probe"))
             check("its analytic line and EC sales list detail move to the largest line",
-                  cluster.value("SELECT move_line_id FROM account_analytic_line", "probe") == "106"
+                  cluster.value("SELECT move_line_id FROM account_analytic_line "
+                                "WHERE amount = 100.01", "probe") == "106"
                   and cluster.value("SELECT move_line_id FROM "
                                     "l10n_es_aeat_mod349_partner_record_detail", "probe") == "106")
+            check("an analytic line goes to a line of its own analytic account, not to the largest",
+                  cluster.value("SELECT string_agg(amount || ':' || move_line_id, ' ' ORDER BY amount) "
+                                "FROM account_analytic_line WHERE amount < 100", "probe")
+                  == "10:1405 30:1407",
+                  cluster.value("SELECT string_agg(amount || ':' || move_line_id, ' ') "
+                                "FROM account_analytic_line", "probe"))
             check("its declaration link is copied to every line",
                   cluster.value("SELECT string_agg(account_move_line_id::text, ',' ORDER BY 1) "
                                 "FROM account_move_line_l10n_es_aeat_tax_line_rel "
@@ -303,6 +327,10 @@ def main() -> int:
                   cluster.value(TAXES.format(403), "probe") == "1"
                   and cluster.value(LINES.format(4), "probe") == "401:400:7:40 403:700:7:-40",
                   cluster.value(TAXES.format(403), "probe"))
+            check("and keeps no grid of a tax that was not its own",
+                  cluster.value("SELECT string_agg(account_account_tag_id::text, ',') FROM "
+                                "account_account_tag_account_move_line_rel "
+                                "WHERE account_move_line_id = 403", "probe") == "11")
             check("in a move with an odd group, the group that adds up is repaired and the "
                   "other kept",
                   cluster.value(LINES.format(5), "probe")
@@ -363,7 +391,7 @@ def main() -> int:
                   cluster.value(LINES.format(1), "broken") == before
                   and cluster.value("SELECT count(*) FROM account_move_line "
                                     "WHERE exclude_from_invoice_tab AND display_type = 'product'",
-                                    "broken") == "16")
+                                    "broken") == "19")
 
             setup(cluster, "none", SCHEMA)
             code, out3, err = _run(cluster, "none")
