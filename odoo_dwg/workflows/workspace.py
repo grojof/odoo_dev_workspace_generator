@@ -41,6 +41,7 @@ from ..prompts import (
 )
 from ..system import (
     apply_commands,
+    client_work,
     detect_python_version,
     find_custom_addons,
     git_branches,
@@ -51,6 +52,7 @@ from ..system import (
     psql_rows,
     psql_scalar,
     run,
+    running_from,
     uv_python_minors,
 )
 from ..ui import level_text
@@ -470,6 +472,88 @@ def _add_oca_repos(cfg: WorkspaceConfig) -> None:
         cfg.oca_repos = candidate.oca_repos
 
 
+def _remove_oca_repo(cfg: WorkspaceConfig) -> None:
+    if not cfg.oca_repos:
+        print(level_text("INFO", t("The workspace has no OCA repositories.")))
+        return
+    repo = choose("OCA repository to remove", cfg.oca_repos, default_index=None)
+    if not repo:
+        return
+    candidate = replace(cfg, oca_repos=[r for r in cfg.oca_repos if r != repo])
+    print(level_text("INFO", tf("Uninstall the modules of {} first in the databases you open here. Its clone is shared "
+                                "with the other workspaces, and stays.", repo)))
+    _look_for_addons(candidate)
+    # The files first: they never name a link that is not there.
+    commands = planners.plan_refresh_files(candidate, _existing_interpreters(candidate), _read, _stamp())
+    if _apply_if_confirmed(commands + planners.plan_unlink_oca(cfg, repo)):
+        cfg.oca_repos = candidate.oca_repos
+        _check_client_modules(cfg)
+
+
+def _delete_database(cfg: WorkspaceConfig) -> None:
+    """A database of the workspace's role, and its attached files: a client's copy that is no longer needed."""
+    where = (cfg.db_host, cfg.db_port, cfg.db_user)
+    rows = psql_rows(
+        "SELECT datname, pg_size_pretty(pg_database_size(oid)), datistemplate, (SELECT count(*) FROM pg_stat_activity a "
+        "WHERE a.datname = d.datname) FROM pg_database d WHERE datdba = (SELECT oid FROM pg_roles WHERE rolname = "
+        "current_user) AND datname NOT IN ('postgres', 'template0', 'template1') ORDER BY datname", "postgres", *where)
+    if rows is None:
+        print(level_text("ERROR", tf("Could not read database {}.", "postgres")))
+        return
+    if not rows:
+        print(level_text("INFO", t("There are no databases to delete.")))
+        return
+    print(level_text("INFO", tf("These are all the databases of the role {}, those of other workspaces and migrations "
+                                "included.", cfg.db_user)))
+    labels = {f"{name} ({size})": (name, hidden == "t", int(used)) for name, size, hidden, used in rows}
+    chosen = choose("Database to delete", list(labels), default_index=None)
+    if not chosen:
+        return
+    database, hidden, used = labels[chosen]
+    if used:
+        print(level_text("ERROR", tf("{} is in use by {} connection(s). Stop the server that has it open.", database, used)))
+        return
+    base = psql_scalar("SELECT latest_version FROM ir_module_module WHERE name = 'base'", database, *where)
+    if hidden:
+        print(level_text("INFO", tf("{} was left half restored: Odoo does not see it.", database)))
+    elif not base:
+        print(level_text("ERROR", tf("{} is not a database of Odoo. Delete it yourself if you know what it is.", database)))
+        return
+    elif psql_scalar("SELECT to_regclass('odwg_neutralisation') IS NOT NULL", database, *where) != "t":
+        print(level_text("WARN", tf("{} is of Odoo {} and was never neutralised: it may not be a copy. Make sure that "
+                                    "nobody needs it.", database, base)))
+    filestores = sorted({path for version in cfg.versions if (path := _filestore(cfg, version, database)).is_dir()})
+    if not confirm_with_phrase(tf("This deletes {} and its attached files. There is no way back.", database), database):
+        return
+    apply_commands(planners.plan_delete_database(cfg, database, filestores))
+
+
+def _delete_workspace(cfg: WorkspaceConfig) -> bool:
+    """Delete a workspace, unless something in it exists nowhere else. True when it is gone."""
+    running = running_from(cfg.root)
+    if running:
+        print(level_text("ERROR", tf("Something is running from this workspace. Stop it first: {}", "; ".join(running))))
+        return False
+    clones, only_here = client_work(cfg.addons_custom_dir)
+    if only_here:
+        print(level_text("ERROR", t("Nothing was deleted. This is only here: push it, or move it, and try again.")))
+        for path, why in only_here.items():
+            print(f"  {path.relative_to(cfg.root)}: {why}")
+        return False
+    print(level_text("INFO", t("The databases stay: delete them first with 'Delete a database and its files'. The shared "
+                               "clones stay too.")))
+    preview_commands(commands := planners.plan_delete_workspace(cfg, clones))
+    if not confirm_with_phrase(tf("This deletes the workspace {}.", cfg.name), cfg.name):
+        return False
+    apply_commands(commands)
+    left = sorted(str(path.relative_to(cfg.root)) for path in cfg.root.rglob("*") if not path.is_dir()) if (
+        cfg.root.is_dir()) else []
+    if left:
+        print(level_text("INFO", tf("{} file(s) that this tool did not make stay in {}: {}", len(left), str(cfg.root),
+                                    ", ".join(left[:10]) + (" …" if len(left) > 10 else ""))))
+    return True
+
+
 def _ask_branches(cfg: WorkspaceConfig, repo: str, branches: list[str]) -> dict[str, str]:
     """The branch of the client's repository for each version, or none for a version it is not for."""
     chosen: dict[str, str] = {}
@@ -615,6 +699,7 @@ def _manage_workspace() -> None:
                 "Add a version",
                 "Change between Odoo and OCB",
                 "Add OCA repositories",
+                "Remove an OCA repository",
                 "Add a client's repository",
                 "Check what the client's modules need",
                 "Restore a client's copy, neutralised",
@@ -624,6 +709,8 @@ def _manage_workspace() -> None:
                 "Neutralise a database",
                 "Give a neutralised database its production settings back",
                 "Check whether a database can act on the outside",
+                "Delete a database and its files",
+                "Delete this workspace",
                 "Back",
             ],
             default_index=None,
@@ -642,6 +729,8 @@ def _manage_workspace() -> None:
             _change_core(cfg)
         elif action == "Add OCA repositories":
             _add_oca_repos(cfg)
+        elif action == "Remove an OCA repository":
+            _remove_oca_repo(cfg)
         elif action == "Add a client's repository":
             _add_client_repo(cfg)
         elif action == "Check what the client's modules need":
@@ -661,6 +750,10 @@ def _manage_workspace() -> None:
             restore_production(cfg.db_host, cfg.db_port, cfg.db_user)
         elif action == "Check whether a database can act on the outside":
             check_neutralisation(cfg.db_host, cfg.db_port, cfg.db_user)
+        elif action == "Delete a database and its files":
+            _delete_database(cfg)
+        elif action == "Delete this workspace" and _delete_workspace(cfg):
+            return
 
 
 # --- entry ----------------------------------------------------------------

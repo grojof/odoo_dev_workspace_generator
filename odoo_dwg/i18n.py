@@ -404,6 +404,49 @@ _ES: dict[str, str] = {
     "Add a client's repository": "Añadir un repositorio del cliente",
     "Check what the client's modules need": "Comprobar qué necesitan los módulos del cliente",
     "Restore a client's copy, neutralised": "Restaurar la copia de un cliente, neutralizada",
+    "Remove an OCA repository": "Quitar un repositorio de la OCA",
+    "Delete a database and its files": "Borrar una base de datos y sus archivos",
+    "Delete this workspace": "Borrar este workspace",
+    "The workspace has no OCA repositories.": "El workspace no tiene repositorios de la OCA.",
+    "OCA repository to remove": "Repositorio de la OCA que quitar",
+    "Uninstall the modules of {} first in the databases you open here. Its clone is shared with the other workspaces, and stays.":
+        "Desinstala antes los módulos de {} en las bases que abres aquí. Su clon es común a los demás workspaces y se queda.",
+    "There are no databases to delete.": "No hay bases de datos que borrar.",
+    "These are all the databases of the role {}, those of other workspaces and migrations included.":
+        "Estas son todas las bases del rol {}, también las de otros workspaces y migraciones.",
+    "Database to delete": "Base de datos que borrar",
+    "{} is in use by {} connection(s). Stop the server that has it open.":
+        "{} está en uso por {} conexión(es). Para el servidor que la tiene abierta.",
+    "{} was left half restored: Odoo does not see it.": "{} se quedó a medio restaurar: Odoo no la ve.",
+    "{} is not a database of Odoo. Delete it yourself if you know what it is.":
+        "{} no es una base de Odoo. Bórrala tú si sabes qué es.",
+    "{} is of Odoo {} and was never neutralised: it may not be a copy. Make sure that nobody needs it.":
+        "{} es de Odoo {} y nunca se neutralizó: puede no ser una copia. Asegúrate de que nadie la necesita.",
+    "This deletes {} and its attached files. There is no way back.":
+        "Esto borra {} y sus adjuntos. No hay vuelta atrás.",
+    "Something is running from this workspace. Stop it first: {}":
+        "Hay algo en marcha desde este workspace. Páralo antes: {}",
+    "Nothing was deleted. This is only here: push it, or move it, and try again.":
+        "No se ha borrado nada. Esto solo existe aquí: súbelo o muévelo, y vuelve a intentarlo.",
+    "The databases stay: delete them first with 'Delete a database and its files'. The shared clones stay too.":
+        "Las bases de datos se quedan: bórralas antes con 'Borrar una base de datos y sus archivos'. Los clones comunes también se quedan.",
+    "This deletes the workspace {}.": "Esto borra el workspace {}.",
+    "{} file(s) that this tool did not make stay in {}: {}":
+        "{} archivo(s) que esta herramienta no creó se quedan en {}: {}",
+    "Delete database {}": "Borrar la base {}",
+    "Delete its attached files, {}": "Borrar sus adjuntos, {}",
+    "Remove the links to {}": "Quitar los enlaces a {}",
+    "Delete the virtualenvs": "Borrar los entornos virtuales",
+    "Remove the links to the OCA repositories": "Quitar los enlaces a los repositorios de la OCA",
+    "Delete the clone {}": "Borrar el clon {}",
+    "Delete the generated files and their backups": "Borrar los archivos generados y sus copias",
+    "Delete the directories left empty": "Borrar los directorios que quedan vacíos",
+    "changes without a commit": "cambios sin commit",
+    "commits that were not pushed": "commits sin subir",
+    "changes kept with git stash": "cambios guardados con git stash",
+    "files that git ignores": "archivos que git ignora",
+    "it is in no repository": "no está en ningún repositorio",
+    "git cannot read it: {}": "git no puede leerlo: {}",
     "Backup of the client's database (.zip, .dump, .sql or .sql.gz)":
         "Copia de la base del cliente (.zip, .dump, .sql o .sql.gz)",
     "The zip has no dump.sql, or has several: it is not a backup of one Odoo database.":

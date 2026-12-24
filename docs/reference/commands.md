@@ -68,6 +68,7 @@ Every menu shows a numbered list; `0` (or `Back`/`Cancel`) always returns withou
 | Manage → Add a version | Extends an existing workspace with a new Odoo version. It writes files like **Refresh generated files**, and the other versions keep their interpreters. The workspace changes only once the plan has run: a declined or failed plan adds nothing. | Preview + confirm |
 | Manage → Change between Odoo and OCB | Clones the other one for each version if the cache lacks it, installs its requirements and rewrites the files that name it ([details](../workspace/layout.md#official-odoo-or-ocb)). Databases are not touched. | Preview + confirm |
 | Manage → Add OCA repositories | Clones each one per version, links it and updates the profile and the files that name it. A repository without a version's branch is said, and that version goes without it. | Preview + confirm |
+| Manage → Remove an OCA repository | Takes it out of the profile, the generated files and the links. Its shared clone stays. | Preview + confirm |
 | Manage → Add a client's repository | Asks for the address and for each version's branch, clones it in `addons-custom/odoo<major>/<repo>` with its submodules, and updates the files ([where modules are found](../workspace/layout.md#the-clients-repositories)) | Preview + confirm |
 | Manage → Check what the client's modules need | Names, per version, the modules and Python libraries they need and the workspace does not have, and the OCA repository when a shared clone has the module ([details](../workspace/layout.md#what-the-add-ons-need)). Offers to install the libraries. | Preview + confirm to install |
 | Manage → Restore a client's copy, neutralised | Restores a backup (`.zip`, `.dump`, `.sql`, `.sql.gz`) and its filestore into a new database. Odoo does not see it until it is neutralised and checked ([details](../workspace/layout.md#a-clients-copy-in-the-workspace)). | Preview + confirm |
@@ -77,6 +78,8 @@ Every menu shows a numbered list; `0` (or `Back`/`Cancel`) always returns withou
 | Manage → Neutralise a database | Same as the migration action, for the workspace's databases ([production copies](../migration/production-copies.md#neutralising-a-copy-of-production)). | Phrase `NEUTRALISE` |
 | Manage → Give a neutralised database its production settings back | Same as the migration action. | Phrase `RESTORE PRODUCTION` |
 | Manage → Check whether a database can act on the outside | Reads only. Same as the migration action. | — |
+| Manage → Delete a database and its files | Deletes a database of the PostgreSQL role and its filestore. Refuses one in use ([details](../workspace/layout.md#removing-what-you-no-longer-need)). | Type its name |
+| Manage → Delete this workspace | Deletes what the tool made and the client's clones. Refuses while something runs from it or exists only there. Databases and shared clones stay. | Preview + type its name |
 
 ### System provisioning (optional; the Ubuntu releases in the [support matrix](support-matrix.md))
 

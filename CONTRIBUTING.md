@@ -93,6 +93,7 @@ python tools/verify_menu_references.py           # keep and put back rows pointi
 python tools/verify_client_repositories.py       # a client's repositories in a workspace, with real git
 python tools/verify_addon_libraries.py           # the add-ons' Python libraries, installed in a real venv
 python tools/verify_restore_copy.py              # restore a client's backup in every format, on a throwaway PostgreSQL
+python tools/verify_delete_workspace.py          # delete a workspace and a database, keeping what exists only there
 ```
 
 | Tool | Needs |
@@ -100,7 +101,7 @@ python tools/verify_restore_copy.py              # restore a client's backup in 
 | `verify_support_matrix.py`, `verify_odools_config.py`, `verify_egress_pins.py` | the network |
 | `verify_workspace_versions.py` | the network **and** a host it may change (it previews, asks, and cleans up) |
 | `verify_generated_shell.py` | `shellcheck` on the host |
-| `verify_pg_hba_trust.py`, `verify_mail_capture.py`, `verify_migration_tester.py`, `verify_neutralisation.py`, `verify_migration_audit.py`, `verify_grouped_invoice_lines.py`, `verify_tax_grids.py`, `verify_source_taxes.py`, `verify_group_tax_accounts.py`, `verify_filed_declarations.py`, `verify_retired_modules.py`, `verify_migrated_payments.py`, `verify_menu_references.py`, `verify_restore_copy.py`, `verify_intake.py` (also `git` and `tar`) | the host's PostgreSQL binaries; each runs a cluster of its own |
+| `verify_pg_hba_trust.py`, `verify_mail_capture.py`, `verify_migration_tester.py`, `verify_neutralisation.py`, `verify_migration_audit.py`, `verify_grouped_invoice_lines.py`, `verify_tax_grids.py`, `verify_source_taxes.py`, `verify_group_tax_accounts.py`, `verify_filed_declarations.py`, `verify_retired_modules.py`, `verify_migrated_payments.py`, `verify_menu_references.py`, `verify_restore_copy.py`, `verify_delete_workspace.py` (also `git`), `verify_intake.py` (also `git` and `tar`) | the host's PostgreSQL binaries; each runs a cluster of its own |
 | `verify_neutralise_sources.py` | the local clones under `~/odoo-migrations/.repos` (`git` may fetch an OCA file it cites) |
 | `verify_migration_driver.py` | `bash`, and `pytest` in the Python that runs it |
 | `verify_demo_seed.py` | nothing but `bash` |

@@ -678,6 +678,73 @@ def find_custom_addons(custom: Path, major: int) -> list[Path]:
     return [*own, custom, *shared]
 
 
+#: What git ignores and nobody would miss.
+_DISPOSABLE = re.compile(r"(^|/)(__pycache__|node_modules|\.ruff_cache|\.pytest_cache|\.mypy_cache)(/|$)|\.py[co]$")
+
+
+def _only_here(repository: Path) -> str:
+    """What a clone has that its remote does not, or an empty text."""
+    git = f"git -C {shlex.quote(str(repository))}"
+    asked = (
+        ("changes without a commit", f"{git} status --porcelain --ignore-submodules=none"),
+        ("commits that were not pushed", f"{git} log -n 1 --format=%h HEAD --branches --not --remotes"),
+        ("changes kept with git stash", f"{git} stash list"),
+        ("files that git ignores", f"{git} status --porcelain --ignored --ignore-submodules=all"),
+    )
+    found = []
+    for what, command in asked:
+        result = run(command)
+        if result.returncode != 0:
+            return tf("git cannot read it: {}", result.stderr.strip()[-200:])
+        lines = result.stdout.splitlines()
+        if what == "files that git ignores":
+            lines = [line for line in lines if line.startswith("!! ") and not _DISPOSABLE.search(line[3:].strip('"'))]
+        if lines:
+            found.append(t(what))
+    return ", ".join(found)
+
+
+def client_work(custom: Path) -> tuple[list[Path], dict[Path, str]]:
+    """The clones under ``addons-custom`` that can be cloned again as they are, and what exists only there:
+    the rest of the clones, with why, and the files that are in none. Submodules count as their clone."""
+    clean: list[Path] = []
+    only_here: dict[Path, str] = {}
+
+    def look(directory: Path) -> None:
+        for path in sorted(directory.iterdir()):
+            if path.is_symlink() or not path.is_dir():
+                only_here[path] = t("it is in no repository")
+            elif not (path / ".git").exists():
+                # A module is said whole, not file by file.
+                if any((path / name).is_file() for name in ("__manifest__.py", "__openerp__.py")):
+                    only_here[path] = t("it is in no repository")
+                else:
+                    look(path)
+            else:
+                inside = [path, *(git.parent for git in path.rglob(".git") if git.parent != path)]
+                why = {repository: reason for repository in inside if (reason := _only_here(repository))}
+                only_here.update(why)
+                if not why:
+                    clean.append(path)
+
+    if custom.is_dir():
+        look(custom)
+    return clean, only_here
+
+
+def running_from(directory: Path) -> list[str]:
+    """The processes whose command line names a directory, as ``pid command``."""
+    found = []
+    for entry in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            words = entry.read_bytes().split(b"\0")
+        except OSError:
+            continue  # it ended, or it is another user's
+        if any(word.startswith(os.fsencode(f"{directory}/")) for word in words):
+            found.append(f"{entry.parent.name} {b' '.join(words).decode(errors='replace').strip()[:120]}")
+    return found
+
+
 def git_branches(url: str) -> tuple[list[str], str]:
     """A repository's branches, or why they cannot be read. It never asks: a password prompt would sit
     behind the menu, invisible."""
