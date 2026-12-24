@@ -37,7 +37,8 @@ For each version in the chain the system SHALL create a virtualenv with `uv` usi
 install that version's `requirements.txt` with a per-version `overrides-<ver>.txt` applied via
 `uv pip install --overrides` (lifting pins that no longer install for the matched interpreter — e.g. the
 16.0/17.0 branches' `gevent==21.8.0` for Python 3.10 exactly, lifted to the branches' own 3.11 pins), plus
-`psycopg2-binary` and `openupgradelib`.
+`psycopg2-binary` and `openupgradelib`. The library SHALL come from the head of its own repository, as OpenUpgrade
+installs it, because the scripts call functions no published release has yet.
 
 Where a version's dependencies cannot be *built* by a current toolchain, the system SHALL also write a
 per-version `constraints-<ver>.txt` and apply it with `uv pip install --build-constraints`, constraining the
@@ -52,6 +53,14 @@ A completed venv SHALL be stamped with a ready marker; generation SHALL skip on 
 directory) so an interrupted build is redone, not silently skipped. A ready venv whose `pyvenv.cfg` names
 another interpreter than the step now resolves to SHALL be rebuilt, so a newly pinned interpreter takes
 effect; when `pyvenv.cfg` cannot be read, the ready venv is kept.
+
+The marker SHALL name where `openupgradelib` came from. A ready venv whose marker names another origin, or whose
+OpenUpgrade checkout is about to be cloned, SHALL get the library again, and nothing else.
+
+#### Scenario: An environment created before the library came from its repository
+
+- **WHEN** the environment is generated again, and its 18.0 venv is ready with an empty marker
+- **THEN** the plan installs `openupgradelib` from its repository in that venv, and does not rebuild it
 
 #### Scenario: A modern step's venv is built with the matched interpreter
 

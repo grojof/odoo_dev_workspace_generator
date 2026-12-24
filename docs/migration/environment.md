@@ -66,7 +66,9 @@ Under `~/odoo-migrations/<src>-to-<tgt>/`:
   `uv pip install --overrides` to repair pins that no longer install: the 16.0/17.0 branches pin
   `gevent==21.8.0` for Python 3.10 exactly, which has no cp310 wheel and whose sdist no longer compiles
   under modern Cython — the overrides lift those steps to the branches' own 3.11 pins
-  (`gevent==22.10.2` + `greenlet==2.0.2`, validated on WSL). Each finished venv is stamped with a
+  (`gevent==22.10.2` + `greenlet==2.0.2`, validated on WSL). `openupgradelib` comes from its repository, as
+  OpenUpgrade installs it: the scripts call functions the release on PyPI does not have yet. An environment
+  created before gets it when you generate it again. Each finished venv is stamped with a
   `.odwg-ready` marker; a generation interrupted mid-install rebuilds that venv on the next run
   (`uv venv --clear`) instead of skipping it half-built.
 - Per-version addons directories — `addons/odoo<major>/custom` and `addons/odoo<major>/oca` — threaded

@@ -932,6 +932,12 @@ def _setuptools_pin(version: str) -> str:
     return f" '{SETUPTOOLS_PIN}'" if odoo_major(version) <= PKG_RESOURCES_LAST_MAJOR else ""
 
 
+#: The library the migration scripts call, from its own repository, as OpenUpgrade installs it
+#: (``test-requirements.txt``): the scripts use functions of it before a release has them. On
+#: 2026-12-24, 18.0's ``base`` called ``add_inherits_parent_xmlids``, which no release on PyPI had.
+OPENUPGRADELIB = "openupgradelib @ git+https://github.com/OCA/openupgradelib.git@master"
+
+
 def _never_read(_path: Path) -> str | None:
     return None
 
@@ -947,7 +953,8 @@ def plan_migration_venvs(
     failed midway has no marker and is rebuilt (``uv venv`` recreates in place).
     A ready venv is also rebuilt when its ``pyvenv.cfg`` (read through ``read``)
     names another interpreter than the step now resolves to — that is how a
-    newly pinned Python takes effect."""
+    newly pinned Python takes effect. Otherwise a ready venv gets only the library, when its
+    marker does not name where it now comes from, or when the checkout it goes with is new."""
     commands: list[Command] = []
     for version in env.chain():
         python, _method = env.interpreter(version)
@@ -956,6 +963,11 @@ def plan_migration_venvs(
         if exists(env.venv_ready_marker(version)) and _venv_python(env, version, read) in (
             None, python
         ):
+            marker = read(env.venv_ready_marker(version))
+            if marker is not None and (
+                    OPENUPGRADELIB not in marker
+                    or not exists(env.openupgrade_clone_dir(version))):
+                commands += _openupgradelib_update(env, version)
             continue
         if not commands:
             commands.append(
@@ -972,6 +984,26 @@ def plan_migration_venvs(
         ) / "requirements.txt"
         commands += venv_commands(env, version, python, requirements)
     return commands
+
+
+def _mark_ready(env: MigrationEnv, version: str) -> Command:
+    """Stamp a step's venv as finished, with where its ``openupgradelib`` comes from."""
+    return Command(
+        tf("Mark Odoo {} venv as ready", version),
+        f"printf '%s\\n' {shlex.quote(OPENUPGRADELIB)} > "
+        f"{shlex.quote(str(env.venv_ready_marker(version)))}",
+    )
+
+
+def _openupgradelib_update(env: MigrationEnv, version: str) -> list[Command]:
+    return [
+        Command(
+            tf("Update openupgradelib for Odoo {}", version),
+            f"uv pip install --python {shlex.quote(str(env.venv_dir(version)))} "
+            f"--upgrade-package openupgradelib {shlex.quote(OPENUPGRADELIB)}{_setuptools_pin(version)}",
+        ),
+        _mark_ready(env, version),
+    ]
 
 
 def venv_commands(
@@ -993,7 +1025,7 @@ def venv_commands(
     constraints = env.constraints_file(version)
     if constraints_text:
         commands += write_text_file_command(constraints, constraints_text)
-    extra = f" openupgradelib{_setuptools_pin(version)}" if openupgrade else _setuptools_pin(version)
+    extra = (f" {shlex.quote(OPENUPGRADELIB)}" if openupgrade else "") + _setuptools_pin(version)
     commands += [
         Command(
             tf("Create uv venv (Python {}) for Odoo {}", python, version),
@@ -1015,7 +1047,7 @@ def venv_commands(
             tf("Install psycopg2-binary for Odoo {}", version),
             f"uv pip install --python {shlex.quote(str(venv))} psycopg2-binary{extra}",
         ),
-        Command(
+        _mark_ready(env, version) if openupgrade else Command(
             tf("Mark Odoo {} venv as ready", version),
             f"touch {shlex.quote(str(env.venv_ready_marker(version)))}",
         ),
