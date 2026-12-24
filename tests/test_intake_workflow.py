@@ -92,7 +92,7 @@ def test_identifying_an_ocb_core_records_its_commit(env, monkeypatch, written):
     env.intake = it.IntakeRecord("ACME_original", archive_root="client-src/acme", core_dir="core")
     for flavour in ("odoo", "ocb"):
         (env.history_dir / f"{flavour}-12.0").mkdir(parents=True)
-    client = {"addons/web/a.py": "2" * 40, "addons/web/x.xml_backup": "9" * 40}
+    client = {"addons/web/a.py": "2" * 40, "addons/web/x.xml_backup": "9" * 40, "odoo/models.py": "3" * 40}
     monkeypatch.setattr(wi, "tree_blobs", lambda root: client)
     official, ocb = "a" * 40, COMMIT
 
@@ -102,7 +102,8 @@ def test_identifying_an_ocb_core_records_its_commit(env, monkeypatch, written):
             return f"{line} 2021-11-03\n"
         if args[:2] == ("ls-tree", "-r"):  # OCB has the client's version, official does not
             blob = "2" * 40 if repo.name == "ocb-12.0" else "1" * 40
-            return f"100644 blob {blob}\taddons/web/a.py\n"
+            return (f"100644 blob {blob}\taddons/web/a.py\n"
+                    f"100644 blob {'3' * 40}\todoo/models.py\n")
         return ""
     monkeypatch.setattr(wi, "git_output", git)
     monkeypatch.setattr(wi, "git_raw_log", lambda repo, paths: "")
@@ -114,6 +115,63 @@ def test_identifying_an_ocb_core_records_its_commit(env, monkeypatch, written):
     core = next(f for f in fl.parse_ledger(files[str(env.findings_ledger)]).findings
                 if f.id == "intake-core")
     assert core.severity == "info" and core.evidence["client_only"] == ["addons/web/x.xml_backup"]
+
+
+def _package(env, monkeypatch, extra: dict[str, str]):
+    """A core installed from the package of commit ``e…``, and the history it is looked up in."""
+    release = "version_info = (12, 0, 0)\n"
+    env.intake = it.IntakeRecord("ACME_original", archive_root="client-src/acme", core_dir="core")
+    core = env.root / "client-src/acme/core/odoo"
+    core.mkdir(parents=True)
+    (core / "release.py").write_text(
+        f"{release}\nversion += '-20261224'\n\nrepos_heads = {{'odoo': '{'e' * 40}'}}\n", encoding="utf-8")
+    for flavour in ("odoo", "ocb"):
+        (env.history_dir / f"{flavour}-12.0").mkdir(parents=True)
+    client = {"odoo/release.py": "stamped", "odoo/models.py": "3" * 40, "odoo/addons/base/b.py": "4" * 40,
+              "odoo/addons/web/a.py": "2" * 40, **extra}
+    monkeypatch.setattr(wi, "tree_blobs", lambda root: dict(client))
+    asked = []
+
+    def git(repo, *args):
+        if args[0] == "log":
+            return "".join(f"{c * 40} 2026-12-2{i}\n" for i, c in enumerate("fed")) \
+                if repo.name == "odoo-12.0" else ""
+        asked.append(args[2])
+        return "".join(f"100644 blob {blob}\t{path}\n" for path, blob in (
+            ("addons/web/a.py", "2" * 40), ("odoo/addons/base/b.py", "4" * 40),
+            ("odoo/models.py", "3" * 40), ("odoo/release.py", it.git_blob_id(release.encode()))))
+    monkeypatch.setattr(wi, "git_output", git)
+    monkeypatch.setattr(wi, "git_raw_log", lambda repo, paths: "")
+    _answers(monkeypatch, "ACME")
+    return asked
+
+
+def _core_finding(env, written):
+    files = _files(written[-1])
+    record = it.parse_intake(files[str(env.intake_file)])
+    return record.core, next(f for f in fl.parse_ledger(files[str(env.findings_ledger)]).findings
+                             if f.id == "intake-core")
+
+
+def test_a_package_is_the_commit_it_says_and_its_themes_are_named(env, monkeypatch, written):
+    asked = _package(env, monkeypatch, {"odoo/addons/theme_x/t.py": "9" * 40})
+    env.findings_data_dir.mkdir(parents=True)
+    (env.findings_data_dir / "intake-installed.tsv").write_text(
+        "module\tloads_from\ntheme_x\tcore/odoo/addons\nweb\tcore/odoo/addons\n", encoding="utf-8")
+    wi.identify_core(env)
+    core, finding = _core_finding(env, written)
+    assert core == it.Core("odoo", "e" * 40) and "d" * 40 not in asked  # nothing searched
+    assert finding.evidence["differing"] == [] and finding.evidence["client_only"] == ["addons/theme_x/"]
+    assert finding.evidence["package"]["date"] == "2026-12-24"
+    # Installed, and not in the repository the source will be built from.
+    assert finding.severity == "medium" and finding.evidence["installed_not_in_repository"] == ["theme_x"]
+
+
+def test_a_change_in_odoo_s_own_code_is_a_local_patch(env, monkeypatch, written):
+    _package(env, monkeypatch, {"odoo/models.py": "f" * 40})
+    wi.identify_core(env)
+    core, finding = _core_finding(env, written)
+    assert core is None and finding.severity == "high" and finding.evidence["patched"] == ["odoo/models.py"]
 
 
 def test_a_finding_already_recorded_is_not_recorded_twice(env, monkeypatch, written, capsys):

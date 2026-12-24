@@ -716,6 +716,8 @@ _ES: dict[str, str] = {
     "Classify the client's add-ons archive first.":
         "Clasifica primero el archivo de addons del cliente.",
     "No core add-ons under {}.": "No hay addons del core en {}.",
+    "The archive has the core's add-ons, not Odoo's own code (odoo/): a change there cannot be seen.":
+        "El archivo tiene los addons del core, no el código propio de Odoo (odoo/): un cambio ahí no se puede ver.",
     "Client filestore archive (.tar/.tar.gz)": "Archivo del filestore del cliente (.tar/.tar.gz)",
     "Identify the client's core first.": "Identifica primero el core del cliente.",
     "Finding {} is already in the ledger; left as it is.":

@@ -331,8 +331,7 @@ def _first_parent(repo: Path) -> list[tuple[str, str]]:
 
 
 def _tree(repo: Path, commit: str) -> dict[str, str]:
-    return it.parse_ls_tree(git_output(repo, "ls-tree", "-r", commit, "--", "addons",
-                                       "odoo/addons") or "")
+    return it.parse_ls_tree(git_output(repo, "ls-tree", "-r", commit, "--", "addons", "odoo") or "")
 
 
 def identify_core(env: MigrationEnv) -> None:
@@ -353,13 +352,26 @@ def identify_core(env: MigrationEnv) -> None:
         print(level_text("ERROR", tf("No core add-ons under {}.", str(core_root))))
         return
     lines = {f: _first_parent(repo) for f, repo in repos.items()}
+    head = next((_tree(repos[f], lines[f][0][0]) for f in it.FLAVOURS if lines[f]), {})
+    client = it.as_in_repository(client, head)
+    package = it.package_stamp(read_text(str(core_root / "odoo" / "release.py")) or "")
+    if package:
+        client["odoo/release.py"] = it.git_blob_id(package.release.encode())
+
+    def trees(flavour: str, commits: list[str]):
+        """One at a time: a tree has some 40,000 files."""
+        return ((c, it.comparable(_tree(repos[flavour], c), client)) for c in commits)
+
+    built_from = package.heads.get("odoo", "") if package else ""
+    if built := dict(lines["odoo"]).get(built_from):  # the package says it: nothing to search
+        lines = {"odoo": [(built_from, built)], "ocb": []}
     print(level_text("INFO", tf("Comparing the client's core with {} sampled commits…",
                                 str(sum(min(len(v), CORE_SAMPLES) for v in lines.values())))))
     best: tuple[str, it.CommitMatch] | None = None
     for flavour in it.FLAVOURS:  # official first: on a tie it wins
         commits = [c for c, _ in lines[flavour]]
         samples = it.sample(commits, CORE_SAMPLES)
-        match = it.best_commit(client, [(c, _tree(repos[flavour], c)) for c in samples])
+        match = it.best_commit(client, trees(flavour, samples))
         if match is None:
             continue
         # The true commit lies between the best sample's neighbours: refine by
@@ -369,8 +381,7 @@ def identify_core(env: MigrationEnv) -> None:
         at = samples.index(match.commit)
         lo = commits.index(samples[at - 1]) if at > 0 else 0
         hi = commits.index(samples[at + 1]) + 1 if at + 1 < len(samples) else len(commits)
-        match = it.best_commit(client, [(c, _tree(repos[flavour], c))
-                                        for c in commits[lo:hi]]) or match
+        match = it.best_commit(client, trees(flavour, commits[lo:hi])) or match
         if best is None or match.differences < best[1].differences:
             best = (flavour, match)
     if best is None:
@@ -378,7 +389,9 @@ def identify_core(env: MigrationEnv) -> None:
         return
     flavour, match = best
     dates = dict(lines[flavour])
-    tree = _tree(repos[flavour], match.commit)
+    tree = dict(trees(flavour, [match.commit]))[match.commit]
+    rewritten = it.rewritten_by_the_build(client, tree) if package else ()
+    client = {p: b for p, b in client.items() if p not in set(rewritten)}
     residual = sorted(p for p, b in client.items() if p in tree and tree[p] != b)
     histories = {f: it.parse_raw_log(git_raw_log(repo, residual) or "") if residual else {}
                  for f, repo in repos.items()}
@@ -387,25 +400,50 @@ def identify_core(env: MigrationEnv) -> None:
                        [[verdict.flavour, f"{verdict.commit[:12]} ({dates[verdict.commit]})",
                          str(len(verdict.differing)), str(len(verdict.patched)),
                          str(len(verdict.client_only))]]))
-    severity = "high" if verdict.flavour in ("patched", "unidentified") else "info"
+    only = it.collapse_modules(verdict.client_only, tree)
+    # Installed from the core's own directory, and not in the repository the source is built from:
+    # Odoo's packages also carry the themes of odoo/design-themes.
+    foreign = {p.split("/")[-2] for p in only if p.endswith("/")}
+    loose = len(only) - len(foreign)
+    outside = sorted(foreign & {m for m, (origin, _repo) in _installed_origins(env, record).items()
+                                if origin == "odoo"})
+    framework = it.holds_framework(client)
+    severity = "high" if verdict.flavour in ("patched", "unidentified") else \
+        "medium" if outside or not framework else "info"
+    notes, actions = [], []
+    if rewritten:
+        notes.append(f"{len(rewritten)} image(s) or archive(s) differ as a Debian package's build rewrites them.")
+    if outside:
+        notes.append(f"{len(outside)} installed module(s) load from the core's directory and are not in "
+                     "its repository.")
+        actions.append("give the source build the modules that are not in the repository")
+    if not framework:
+        print(level_text("WARN", t("The archive has the core's add-ons, not Odoo's own code (odoo/): "
+                                   "a change there cannot be seen.")))
+        notes.append("The archive does not hold Odoo's own code (odoo/), so a change there cannot be seen.")
+        actions.append("ask for the whole odoo/ directory")
     found = [_finding(
         "intake-core", severity, "the Odoo core",
-        f"The core is {verdict.flavour} at {verdict.commit[:12]} ({dates[verdict.commit]}): "
+        f"The core is {verdict.flavour} at {verdict.commit[:12]} ({dates[verdict.commit]})"
+        f"{f', from the package of {package.date}' if package else ''}: "
         f"{len(verdict.differing)} file(s) differ from that commit, {len(verdict.patched)} match "
-        f"no history, {len(verdict.client_only)} are the client's own.",
+        f"no history, {len(foreign)} module(s) and {loose} other file(s) are not in it." + "".join(f" {n}" for n in notes),
         {"flavour": verdict.flavour, "closest_flavour": flavour, "commit": verdict.commit,
          "date": dates[verdict.commit], "differing": list(verdict.differing),
-         "patched": list(verdict.patched), "client_only": list(verdict.client_only)},
+         "patched": list(verdict.patched), "client_only": only,
+         **({"package": {"date": package.date, "commits": package.heads}} if package else {}),
+         **({"installed_not_in_repository": outside} if outside else {})},
         "git blob ids of the client's core vs git ls-tree of sampled, then nearby, commits of "
         "official Odoo and OCB; differing files looked up in both histories (merges included)",
-        "build the source from this core" if not verdict.patched else
-        "decide whether to build from this commit and carry the patches")]
+        "; ".join(["build the source from this core" if not verdict.patched else
+                   "decide whether to build from this commit and carry the patches", *actions]))]
     core = it.Core(flavour, verdict.commit) if verdict.flavour in it.FLAVOURS else None
     _record(env, _replace(record, core=core), found, {
         "intake-core-files.tsv": [["path", "state"],
                                   *[[p, "patched" if p in verdict.patched else "other version"]
                                     for p in verdict.differing],
-                                  *[[p, "client-only"] for p in verdict.client_only]]})
+                                  *[[p, "rewritten by the package's build"] for p in rewritten],
+                                  *[[p, "client-only"] for p in only]]})
 
 
 def unpack_filestore(env: MigrationEnv) -> None:

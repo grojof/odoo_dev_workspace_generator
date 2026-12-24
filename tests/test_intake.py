@@ -4,6 +4,7 @@ archive and the core — each classifier on invented fixtures."""
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -226,6 +227,47 @@ def test_a_local_patch_is_named_by_path():
 
 def test_without_a_commit_the_core_is_unidentified():
     assert it.core_identity(TREE, "odoo", "", {}, {}).flavour == "unidentified"
+
+
+RELEASE = "version_info = (18, 0, 0, FINAL, 0, '')\nnt_service_name = \"odoo-server-\"\n"
+HEADS = "repos_heads = {'odoo': '" + "e" * 40 + "', 'design-themes': '" + "8" * 40 + "'}\n"
+
+
+@pytest.mark.parametrize("stamp, heads", [
+    ("version += '-20221012' \n", {}),                          # 12.0
+    ("\nversion += '-20231205'\n", {}),                         # 14.0, 15.0
+    ("\nversion += '-20261224'\n\n" + HEADS, {"odoo": "e" * 40, "design-themes": "8" * 40}),  # 16.0 on
+])
+def test_a_package_says_its_date_and_from_16_0_its_commit(stamp, heads):
+    package = it.package_stamp(RELEASE + stamp)
+    assert package.release == RELEASE and package.heads == heads
+    assert re.fullmatch(r"20\d\d-\d\d-\d\d", package.date)
+    assert it.package_stamp(RELEASE) is None
+
+
+def test_a_package_s_modules_are_compared_where_the_repository_has_them():
+    head = {"addons/web/a.py": "1" * 40, "odoo/addons/__init__.py": "2" * 40,
+            "odoo/addons/base/b.py": "3" * 40, "odoo/models.py": "4" * 40}
+    packaged = {"odoo/addons/web/a.py": "1" * 40, "odoo/addons/theme_x/t.py": "9" * 40,
+                **{p: b for p, b in head.items() if p.startswith("odoo/")}}
+    client = it.as_in_repository(packaged, head)
+    assert client == {**head, "addons/theme_x/t.py": "9" * 40}
+    assert it.as_in_repository(head, head) == head  # a clone, which has addons/, is left as it is
+    assert it.collapse_modules(("addons/theme_x/t.py", "addons/web/a.py.orig"), head) == [
+        "addons/theme_x/", "addons/web/a.py.orig"]
+
+
+def test_an_archive_of_add_ons_is_not_compared_with_odoo_s_own_code():
+    tree = {"addons/web/a.py": "1" * 40, "odoo/addons/base/b.py": "3" * 40, "odoo/models.py": "4" * 40}
+    addons = {p: b for p, b in tree.items() if p != "odoo/models.py"}
+    assert it.comparable(tree, addons) == addons and not it.holds_framework(addons)
+    assert it.comparable(tree, tree) == tree and it.holds_framework(tree)
+
+
+def test_a_debian_package_s_images_are_not_local_patches():
+    tree = {"addons/web/i.png": "1" * 40, "addons/web/a.py": "2" * 40}
+    client = {"addons/web/i.png": "8" * 40, "addons/web/a.py": "9" * 40, "addons/web/new.png": "7" * 40}
+    assert it.rewritten_by_the_build(client, tree) == ("addons/web/i.png",)
 
 
 def test_sampling_spreads_over_the_line_and_keeps_both_ends():

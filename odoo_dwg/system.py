@@ -662,8 +662,7 @@ def scan_manifests(root: Path | str, dirs: list[str]) -> list[tuple[str, str, st
     return found
 
 
-def tree_blobs(root: Path | str, subdirs: tuple[str, ...] = ("addons", "odoo/addons")
-               ) -> dict[str, str]:
+def tree_blobs(root: Path | str, subdirs: tuple[str, ...] = ("addons", "odoo")) -> dict[str, str]:
     """``{path: git blob id}`` of every file under ``subdirs`` of ``root``, paths
     relative to ``root`` — the shape ``git ls-tree -r`` gives for a commit."""
     from .intake import git_blob_id
@@ -676,7 +675,7 @@ def tree_blobs(root: Path | str, subdirs: tuple[str, ...] = ("addons", "odoo/add
             continue
         for path in top.rglob("*"):
             if path.is_file() and not path.is_symlink():
-                blobs[str(path.relative_to(base))] = git_blob_id(path.read_bytes())
+                blobs[path.relative_to(base).as_posix()] = git_blob_id(path.read_bytes())
     return blobs
 
 
