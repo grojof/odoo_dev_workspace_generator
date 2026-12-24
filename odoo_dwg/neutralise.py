@@ -84,6 +84,27 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class ModuleColumns:
+    """Columns that many modules add to one table, each written only where it exists.
+
+    ``sets`` holds ``(column, value, key)``: the rows whose ``key`` is not empty get ``value``. A row that does
+    not use the module (its key is empty) is neither changed nor counted as something that can act."""
+
+    id: str
+    source: str
+    table: str
+    model: str
+    sets: tuple[tuple[str, str, str], ...]
+    label: str
+
+    def as_rule(self, existing: set[tuple[str, str]]) -> Rule | None:
+        """The rule for the columns a database has, given ``(table, column)`` pairs."""
+        sets = tuple((c, f"CASE WHEN t.{key}::text <> '' THEN {_lit(value)} ELSE t.{c} END")
+                     for c, value, key in self.sets if {(self.table, c), (self.table, key)} <= existing)
+        return Rule(self.id, self.source, self.table, self.model, "true", sets, label=self.label) if sets else None
+
+
+@dataclass(frozen=True)
 class Insert:
     """A row added when absent (``database.is_neutralized``), recorded so restore deletes it.
 
@@ -205,6 +226,10 @@ CATALOGUE: tuple[Rule, ...] = (
          "(environment: test/prod; toggle_environment_value)", "payment_acquirer",
          "payment.acquirer", "t.environment = 'prod'", (("environment", "'test'"),),
          label="provider"),
+    # An order of a printed product goes to Gelato, which prints it and charges for it.
+    Rule("gelato", _ODOO_NEUTRALIZE.format("18.0-20.0", "addons/sale_gelato"),
+         "res_company", "res.company", "t.gelato_api_key <> ''",
+         (("gelato_api_key", "'dummy'"), ("gelato_webhook_secret", "'dummy'")), label="name"),
     Rule("delivery-environment", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/delivery"),
          "delivery_carrier", "delivery.carrier", "t.prod_environment",
          (("prod_environment", "false"),)),
@@ -330,6 +355,88 @@ CATALOGUE: tuple[Rule, ...] = (
          (("value", "'True'"),), requires=("key",), label="key"),
 )
 
+#: What Odoo's own neutralisation empties, as text, in a payment provider. The state is not enough: the Stripe
+#: terminal of a point of sale takes the key without looking at it (``pos_stripe`` ``_get_stripe_payment_provider``),
+#: and 12.0's Stripe has no test address, so its "test" environment charges with the live key.
+PAYMENT_CREDENTIALS = (
+    "adyen_api_key", "adyen_hmac_key", "adyen_merchant_account",
+    "alipay_md5_signature_key", "alipay_merchant_partner_id", "alipay_seller_email",
+    "aps_access_code", "aps_merchant_identifier", "aps_sha_request", "aps_sha_response",
+    "asiapay_merchant_id", "asiapay_secure_hash_secret",
+    "authorize_client_key", "authorize_login", "authorize_signature_key", "authorize_transaction_key",
+    "buckaroo_secret_key", "buckaroo_website_key", "dpo_company_token", "dpo_service_ref",
+    "ecpay_hash_iv", "ecpay_hash_key", "ecpay_merchant_id",
+    "flutterwave_public_key", "flutterwave_secret_key", "flutterwave_webhook_secret",
+    "iyzico_key_id", "iyzico_key_secret", "mercado_pago_access_token", "mollie_api_key",
+    "nuvei_merchant_identifier", "nuvei_secret_key", "nuvei_site_identifier",
+    "ogone_password", "ogone_pspid", "ogone_shakey_in", "ogone_shakey_out", "ogone_userid",
+    "paymob_api_key", "paymob_hmac_key", "paymob_public_key", "paymob_secret_key",
+    "paypal_access_token", "paypal_account_id", "paypal_client_id", "paypal_client_secret",
+    "paypal_email_account", "paypal_pdt_token", "paypal_seller_account", "paypal_seller_nonce",
+    "payu_key_id", "payu_merchant_salt", "payulatam_account_id", "payulatam_api_key", "payulatam_merchant_id",
+    "payumoney_merchant_key", "payumoney_merchant_salt", "qfpay_app_code", "qfpay_app_key",
+    "razorpay_access_token", "razorpay_account_id", "razorpay_key_id", "razorpay_key_secret",
+    "razorpay_public_token", "razorpay_refresh_token", "razorpay_webhook_secret",
+    "redsys_merchant_code", "redsys_merchant_terminal", "redsys_secret_key",
+    "sips_merchant_id", "sips_secret",
+    "stripe_publishable_key", "stripe_secret_key", "stripe_webhook_secret",
+    "toss_payments_client_key", "toss_payments_secret_key",
+    "worldline_api_key", "worldline_api_secret", "worldline_pspid", "worldline_webhook_key",
+    "worldline_webhook_secret", "xendit_secret_key", "xendit_webhook_token",
+)
+#: The same in 12.0-15.0, where some have another name (Redsys is OCA's), and one Odoo leaves: with its refresh
+#: token, Mercado Pago gives a new access token.
+_ACQUIRER_CREDENTIALS = (
+    "adyen_client_key", "adyen_skin_hmac_key", "brq_secretkey", "brq_websitekey",
+    "paypal_api_access_token", "paypal_api_password",
+    "adyen_api_key", "adyen_hmac_key", "adyen_merchant_account", "alipay_md5_signature_key",
+    "alipay_merchant_partner_id", "alipay_seller_email", "authorize_client_key", "authorize_login",
+    "authorize_signature_key", "authorize_transaction_key", "buckaroo_secret_key", "buckaroo_website_key",
+    "mollie_api_key", "ogone_password", "ogone_pspid", "ogone_shakey_in", "ogone_shakey_out", "ogone_userid",
+    "paypal_email_account", "paypal_pdt_token", "paypal_seller_account", "payulatam_account_id",
+    "payulatam_api_key", "payulatam_merchant_id", "payumoney_merchant_key", "payumoney_merchant_salt",
+    "redsys_merchant_code", "redsys_secret_key", "sips_merchant_id", "sips_secret",
+    "stripe_publishable_key", "stripe_secret_key", "stripe_webhook_secret",
+)
+
+MODULE_COLUMNS: tuple[ModuleColumns, ...] = (
+    ModuleColumns("payment-credentials", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/payment_*")
+                  + "; odoo 19.0-20.0 addons/payment_mercado_pago/models/payment_provider.py",
+                  "payment_provider", "payment.provider",
+                  tuple((c, "dummy", c) for c in (*PAYMENT_CREDENTIALS, "mercado_pago_refresh_token")),
+                  label="code"),
+    ModuleColumns("payment-acquirer-credentials", "odoo 12.0-15.0 addons/payment_*/models/payment*.py; "
+                  "OCA/l10n-spain 12.0, 14.0 payment_redsys/models/redsys.py",
+                  "payment_acquirer", "payment.acquirer",
+                  tuple((c, "dummy", c) for c in _ACQUIRER_CREDENTIALS), label="provider"),
+    # Card terminals and cash machines. Odoo leaves Six and Worldline as they are.
+    ModuleColumns("pos-terminals", _ODOO_NEUTRALIZE.format("16.0-20.0", "addons/pos_*")
+                  + "; odoo 13.0-18.0 addons/pos_six/models/pos_payment_method.py; "
+                  "odoo 19.0-20.0 addons/pos_worldline/models/worldline_api_pos_payment_method.py",
+                  "pos_payment_method", "pos.payment.method", (
+                      ("adyen_test_mode", "true", "adyen_api_key"),
+                      ("bancontact_test_mode", "true", "bancontact_api_key"),
+                      ("paytm_test_mode", "true", "paytm_merchant_key"),
+                      ("paytm_merchant_key", "dummykey00012345", "paytm_merchant_key"),
+                      ("pine_labs_test_mode", "true", "pine_labs_security_token"),
+                      ("pine_labs_merchant", "dummymerchant", "pine_labs_merchant"),
+                      ("pine_labs_security_token", "dummy123456", "pine_labs_security_token"),
+                      ("razorpay_test_mode", "true", "razorpay_api_key"),
+                      ("razorpay_api_key", "dummykey00012345", "razorpay_api_key"),
+                      ("viva_com_test_mode", "true", "viva_com_api_key"),
+                      ("viva_wallet_test_mode", "true", "viva_wallet_api_key"),
+                      ("worldline_test_mode", "true", "worldline_api_key"),
+                      ("mp_bearer_token", "dummy_value", "mp_bearer_token"),
+                      ("mp_webhook_secret_key", "dummy_value", "mp_webhook_secret_key"),
+                      ("qfpay_pos_key", "dummy", "qfpay_pos_key"),
+                      ("qfpay_notification_key", "dummy", "qfpay_notification_key"),
+                      ("cashdro_ip", "0.0.0.0", "cashdro_ip"),
+                      ("cashmatic_ip", "0.0.0.0", "cashmatic_ip"),
+                      ("glory_websocket_address", "0.0.0.0", "glory_websocket_address"),
+                      ("six_terminal_ip", "0.0.0.0", "six_terminal_ip"),
+                  ), label="name"),
+)
+
 #: How much harm each rule guards against from a copy: what a survey of a copy
 #: ranks its findings by. Declared here, once, so the survey invents nothing.
 SEVERITY: dict[str, str] = {
@@ -342,6 +449,8 @@ SEVERITY: dict[str, str] = {
     "payment-provider": "critical", "payment-provider-live": "critical",
     "payment-acquirer-state": "critical",
     "payment-acquirer-environment": "critical",
+    "payment-credentials": "critical", "payment-acquirer-credentials": "critical",
+    "pos-terminals": "critical", "gelato": "high",
     "delivery-environment": "high", "delivery-external": "high", "oauth": "high",
     "google-calendar-users": "high", "google-calendar-settings": "high",
     "microsoft-calendar-users": "high", "microsoft-calendar-settings": "high",
@@ -372,7 +481,7 @@ INSERTS: tuple[Insert, ...] = (
 
 
 def rule_tables() -> tuple[str, ...]:
-    return tuple(dict.fromkeys(r.table for r in CATALOGUE))
+    return tuple(dict.fromkeys(r.table for r in (*CATALOGUE, *MODULE_COLUMNS)))
 
 
 # --- apply ---------------------------------------------------------------------------
@@ -394,7 +503,7 @@ def _guard(rule: Rule) -> str:
             f"a.attisdropped AND a.attname IN ({cols})) = {len(rule.columns)}")
 
 
-def _xmlid(rule: Rule) -> str:
+def _xmlid(rule: Rule | ModuleColumns) -> str:
     return (f"(SELECT d.module || '.' || d.name FROM ir_model_data d WHERE d.model = "
             f"{_lit(rule.model)} AND d.res_id = t.id ORDER BY d.id LIMIT 1)")
 
@@ -436,6 +545,37 @@ def _rule_block(rule: Rule, local_url: str) -> str:
             f"(r, {_lit(rule.id)}, 'not applicable'); END IF; ")
 
 
+def _present(columns: ModuleColumns) -> str:
+    """The loop over the columns this database has, one ``setting`` (col, val, key) each."""
+    sets = ", ".join(f"({_lit(c)}, {_lit(value)}, {_lit(key)})" for c, value, key in columns.sets)
+    return (f"FOR setting IN SELECT v.* FROM (VALUES {sets}) v(col, val, key) WHERE (SELECT count(*) FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+            f"WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname = {_lit(columns.table)} "
+            "AND a.attnum > 0 AND NOT a.attisdropped AND a.attname IN (v.col, v.key)) "
+            "= CASE WHEN v.col = v.key THEN 1 ELSE 2 END LOOP ")
+
+
+#: ``format`` arguments: 1 the column, 2 its value, 3 the column that says the row uses it.
+_MODULE_COLUMN_ARMED = "t.%3$I::text <> '' AND t.%1$I IS DISTINCT FROM %2$L"
+
+
+def _module_columns_block(columns: ModuleColumns) -> str:
+    """As ``_rule_block``: record, then write, one column at a time."""
+    table = columns.table
+    statements = (
+        f"INSERT INTO {RECORD_TABLE} (run, rule, relation, row_id, xmlid, col, kind, original, applied) "
+        f"SELECT $1, {_lit(columns.id)}, {_lit(table)}, t.id, {_xmlid(columns)}, %1$L, 'update', "
+        f"to_jsonb(t.%1$I), NULL FROM {table} t WHERE {_MODULE_COLUMN_ARMED} ON CONFLICT DO NOTHING",
+        f"UPDATE {table} t SET %1$I = %2$L WHERE {_MODULE_COLUMN_ARMED}",
+        f"UPDATE {RECORD_TABLE} n SET applied = to_jsonb(t.%1$I) FROM {table} t WHERE n.relation = "
+        f"{_lit(table)} AND n.row_id = t.id AND n.col = %1$L AND n.applied IS NULL",
+    )
+    run = "".join(f"EXECUTE format({_lit(s)}, setting.col, setting.val, setting.key){' USING r' if '$1,' in s else ''}; "
+                  for s in statements)
+    return (f"{_present(columns)}{run}END LOOP; INSERT INTO {RULE_TABLE} (run, rule, state) VALUES "
+            f"(r, {_lit(columns.id)}, CASE WHEN FOUND THEN 'applied' ELSE 'not applicable' END); ")
+
+
 def _insert_block(ins: Insert) -> str:
     return (
         "IF to_regclass('ir_config_parameter') IS NOT NULL" + (f" AND ({ins.when})" if ins.when else "")
@@ -453,7 +593,8 @@ def apply_sql(local_url: str = DEFAULT_LOCAL_URL) -> str:
     """Neutralise the connected database, recording every change. Repeatable: a
     second run records only rows and columns the first did not, so the value
     recorded first — production's — is the one a restore gives back."""
-    blocks = "".join(_rule_block(rule, local_url) for rule in CATALOGUE)
+    blocks = "".join([*(_rule_block(rule, local_url) for rule in CATALOGUE),
+                      *map(_module_columns_block, MODULE_COLUMNS)])
     inserts = "".join(_insert_block(ins) for ins in INSERTS)
     return (
         f"CREATE TABLE IF NOT EXISTS {RUN_TABLE} (run integer PRIMARY KEY, "
@@ -464,7 +605,7 @@ def apply_sql(local_url: str = DEFAULT_LOCAL_URL) -> str:
         "at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (relation, row_id, col)); "
         f"CREATE TABLE IF NOT EXISTS {RULE_TABLE} (run integer NOT NULL, rule text NOT NULL, "
         "state text NOT NULL, PRIMARY KEY (run, rule)); "
-        "DO $$ DECLARE r integer; ids integer[]; BEGIN "
+        "DO $$ DECLARE r integer; ids integer[]; setting record; BEGIN "
         f"INSERT INTO {RUN_TABLE} (run, odoo_version) SELECT coalesce(max(run), 0) + 1, "
         "(SELECT latest_version FROM ir_module_module WHERE name = 'base') "
         f"FROM {RUN_TABLE} RETURNING run INTO r; "
@@ -477,10 +618,9 @@ def apply_sql(local_url: str = DEFAULT_LOCAL_URL) -> str:
 def applicable(existing: set[tuple[str, str]]) -> list[Rule]:
     """The rules whose table and columns exist, given ``(table, column)`` pairs; a
     label the table lacks is dropped (the check then names rows by id)."""
-    return [
-        r if not r.label or (r.table, r.label) in existing else replace(r, label="")
-        for r in CATALOGUE if all((r.table, c) in existing for c in r.columns)
-    ]
+    rules = [r for r in CATALOGUE if all((r.table, c) in existing for c in r.columns)]
+    rules += [rule for columns in MODULE_COLUMNS if (rule := columns.as_rule(existing))]
+    return [r if not r.label or (r.table, r.label) in existing else replace(r, label="") for r in rules]
 
 
 # 14.0-16.0 with no demo parameter, or a ``prod`` one, is in production.
@@ -558,9 +698,16 @@ def guard_sql(local_url: str = DEFAULT_LOCAL_URL, capture: tuple[str, int] = ("1
             f"IF {_guard(rule)} THEN SELECT count(*) INTO n FROM {rule.table} t WHERE "
             f"({rule.where}) AND ({armed}); IF n > 0 THEN found := found || "
             f"{_lit(rule.id)} || ' (' || n || ') '; END IF; END IF; ")
+    for columns in MODULE_COLUMNS:
+        rows = _lit(f"SELECT $1 || coalesce(array_agg(t.id), '{{}}') FROM {columns.table} t "
+                    f"WHERE {_MODULE_COLUMN_ARMED}")
+        blocks.append(
+            f"ids := '{{}}'; {_present(columns)}EXECUTE format({rows}, setting.col, setting.val, setting.key) INTO ids USING ids; "
+            "END LOOP; SELECT count(DISTINCT i) INTO n FROM unnest(ids) i; IF n > 0 THEN found := found || "
+            f"{_lit(columns.id)} || ' (' || n || ') '; END IF; ")
     host, port = capture
     return (
-        "DO $$ DECLARE n integer; found text := ''; BEGIN "
+        "DO $$ DECLARE n integer; found text := ''; ids integer[]; setting record; BEGIN "
         f"{''.join(blocks)}"
         "IF to_regclass('ir_mail_server') IS NOT NULL THEN SELECT count(*) INTO n FROM "
         f"ir_mail_server WHERE active AND NOT (smtp_host = {_lit(host)} AND smtp_port = {port}); "
@@ -612,7 +759,10 @@ def restore_sql() -> str:
     From 15.0 on a website's domain carries its scheme. OpenUpgrade 15.0 adds it
     (``website/15.0.1.0/post-migration.py`` ``handle_domain_protocol``), but in a copy neutralised
     before that step it found the domain empty, so it is added here: without it Odoo matches no
-    website by it."""
+    website by it.
+
+    16.0 renames ``payment_acquirer`` to ``payment_provider`` and keeps its rows, so what was recorded in one is
+    put back in the other. If a later run recorded the same value again, the first one is production's."""
     return (
         "DO $$ DECLARE first_run integer; rec record; present boolean; gone text; lost integer := 0; "
         "BEGIN "
@@ -624,6 +774,10 @@ def restore_sql() -> str:
         f"WHERE name = 'base') >= 15 THEN UPDATE {RECORD_TABLE} SET original = to_jsonb('https://' || "
         "rtrim(original #>> '{}', '/')) WHERE relation = 'website' AND col = 'domain' "
         "AND original #>> '{}' <> '' AND original #>> '{}' NOT LIKE 'http%'; END IF; "
+        "IF to_regclass('payment_acquirer') IS NULL AND to_regclass('payment_provider') IS NOT NULL THEN "
+        f"DELETE FROM {RECORD_TABLE} m USING {RECORD_TABLE} n WHERE m.relation = 'payment_provider' AND "
+        "n.relation = 'payment_acquirer' AND m.row_id = n.row_id AND m.col = n.col; "
+        f"UPDATE {RECORD_TABLE} SET relation = 'payment_provider' WHERE relation = 'payment_acquirer'; END IF; "
         f"CREATE TABLE IF NOT EXISTS {NOT_RESTORED_TABLE} (at timestamptz NOT NULL DEFAULT now(), "
         "rule text, relation text, row_id integer, xmlid text, col text, gone text, original jsonb); "
         f"FOR rec IN SELECT * FROM {RECORD_TABLE} ORDER BY run, relation, row_id, col LOOP "

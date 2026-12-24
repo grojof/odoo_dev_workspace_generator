@@ -33,7 +33,7 @@ def test_a_rule_is_guarded_by_every_column_it_names():
 def test_apply_records_before_it_writes_and_is_guarded_per_rule():
     sql = nz.apply_sql("http://127.0.0.1:8070")
     guarded_inserts = sum(1 for i in nz.INSERTS if i.when)
-    assert sql.count("FROM pg_attribute a") == len(nz.CATALOGUE) + guarded_inserts
+    assert sql.count("FROM pg_attribute a") == len(nz.CATALOGUE) + guarded_inserts + len(nz.MODULE_COLUMNS)
     assert "information_schema" not in sql and "information_schema" not in nz.columns_sql()
     for rule in nz.CATALOGUE:
         for column, _expr in rule.sets:
@@ -61,10 +61,32 @@ def test_the_uuid_is_rolled_once_not_on_every_run():
 
 def test_the_check_only_reads():
     existing = {(r.table, c) for r in nz.CATALOGUE for c in r.columns}
+    existing |= {(m.table, c) for m in nz.MODULE_COLUMNS for row in m.sets for c in (row[0], row[2])}
     sql = nz.check_sql(nz.applicable(existing))
+    assert "'payment-credentials'" in sql and "'pos-terminals'" in sql
     for word in ("INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "TRUNCATE"):
         assert not re.search(rf"\b{word}\b", sql.upper()), word
     assert "LIMIT" not in sql.upper()  # every armed row counted, a sample only shown
+
+
+def test_the_statement_fits_in_one_argument():
+    # It goes to ``psql -c``: Linux allows 128 KiB per argument (MAX_ARG_STRLEN).
+    assert len(nz.apply_sql().encode()) < 120_000 and len(nz.guard_sql().encode()) < 120_000
+
+
+def test_module_columns_act_only_on_the_columns_a_database_has():
+    terminals = next(m for m in nz.MODULE_COLUMNS if m.id == "pos-terminals")
+    rule = terminals.as_rule({("pos_payment_method", c) for c in ("adyen_test_mode", "adyen_api_key", "six_terminal_ip")})
+    assert rule and [c for c, _ in rule.sets] == ["adyen_test_mode", "six_terminal_ip"]
+    # A method without the terminal keeps its value, so it is not counted.
+    assert rule.sets[0][1] == "CASE WHEN t.adyen_api_key::text <> '' THEN 'true' ELSE t.adyen_test_mode END"
+    # The test mode without the key it depends on says nothing.
+    assert terminals.as_rule({("pos_payment_method", "adyen_test_mode")}) is None
+
+
+def test_every_rule_has_its_own_id():
+    ids = [r.id for r in (*nz.CATALOGUE, *nz.MODULE_COLUMNS)]
+    assert len(set(ids)) == len(ids)
 
 
 def test_a_missing_label_is_dropped_not_the_rule():
@@ -279,7 +301,7 @@ def test_generation_writes_the_neutralisation_and_the_guarded_start():
 
 
 def test_every_rule_declares_a_severity_as_the_spec_tables_it():
-    assert set(nz.SEVERITY) == {r.id for r in nz.CATALOGUE}
+    assert set(nz.SEVERITY) == {r.id for r in (*nz.CATALOGUE, *nz.MODULE_COLUMNS)}
     assert set(nz.SEVERITY.values()) <= {"critical", "high", "medium", "low", "info"}
     for rid in ("sii-oca", "sii-odoo", "ticketbai", "edi-proxy", "payment-provider"):
         assert nz.severity(rid) == "critical", rid

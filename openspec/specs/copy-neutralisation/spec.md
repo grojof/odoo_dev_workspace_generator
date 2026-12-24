@@ -70,7 +70,9 @@ The catalogue SHALL cover at least:
 | Mail | Through the mail capture; on 12.0–15.0 the mail server a queued mail's message names is cleared, since those versions send through it even when archived |
 | Queued jobs | Held so that no job runner executes them |
 | Tax and EDI | Odoo's Spanish EDI test environment (`l10n_es_edi_test_env`, 14.0–17.0), its SII and TicketBAI test environments (18.0–20.0) and VERI\*FACTU's (17.0–20.0); the OCA Spanish SII disabled and in test mode, for `l10n_es_aeat_sii` (12.0) and `l10n_es_aeat_sii_oca` (13.0 onwards); OCA VERI\*FACTU and TicketBAI in test mode; the EDI proxy out of production (its `edi_mode`, or on 14.0–16.0 its `account_edi_proxy_client.demo` parameter), the Malaysian and Greek EDI included; Peppol's mode in demo |
-| Payment | Providers or acquirers out of production state (from 20.0 on, not live) |
+| Payment | Providers or acquirers out of production state (from 20.0 on, not live), and their credentials replaced: a point of sale's Stripe terminal uses the key whatever the state, and 12.0's Stripe has no test address |
+| Point of sale | Card terminals in test mode or without their key, cash machines and Six terminals without their address; only in the payment methods that have one |
+| Print on demand | Gelato's key replaced |
 | Delivery | Carriers out of production environment |
 | Accounts and calendars | OAuth providers disabled; Google and Microsoft calendar synchronisation stopped, in every table their tokens lived in from 12.0 to 20.0 |
 | Webhooks | Webhook server actions disabled |
@@ -89,6 +91,11 @@ The catalogue SHALL cover at least:
 - **WHEN** a 20.0 database, whose `payment_provider` has `is_live` and no `state`, has a live provider and is
   neutralised
 - **THEN** no provider is live, and a restore gives back the ones that were
+
+#### Scenario: A Stripe terminal in a neutralised copy
+
+- **WHEN** a cashier charges with a Stripe terminal in a neutralised copy
+- **THEN** Odoo calls Stripe without production's key
 
 #### Scenario: The OCA SII after the module was renamed
 
@@ -181,6 +188,9 @@ with the record. The action SHALL keep it in a table of the database (`odwg_not_
 value, and SHALL name, after the restore, each table and column, its rows and what is gone. It SHALL NOT print
 the values, which may be secrets.
 
+What was recorded in `payment_acquirer` SHALL be put back in `payment_provider` where a migration renamed the table
+(16.0), whose rows keep their ids.
+
 A website's domain recorded before 15.0 SHALL be put back in a database of 15.0 or later with `https://` before it,
 as OpenUpgrade does with the domains it finds. This is the only recorded value that changes.
 
@@ -201,6 +211,11 @@ Where no neutralisation is recorded, the action SHALL say so and change nothing.
 - **THEN** the production crons are active again with the state they had, the tax integration is back in
   production mode, `web.base.url` and `database.uuid` are production's, mail flows through the client's
   own servers, and the crons the migration created are listed as left off
+
+#### Scenario: The payment keys after 16.0
+
+- **WHEN** a copy of 12.0 with a Stripe key is neutralised, migrated to 18.0 and restored
+- **THEN** the provider has production's key again
 
 #### Scenario: A setting the migration moved to another table
 

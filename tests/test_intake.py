@@ -112,7 +112,8 @@ def test_a_secret_is_known_by_its_name_or_by_its_table():
             ("payment_provider", "payu_merchant_salt"), ("payment_provider", "aps_sha_request"),
             ("res_company", "l10n_tw_edi_ecpay_hashIV"), ("account_journal", "l10n_sa_production_csid_json"),
             ("auth_passkey_key", "credential_identifier"), ("ir_act_server", "webhook_url"),
-            ("pos_mercury_configuration", "merchant_pwd"), ("loyalty_card", "code")):
+            ("pos_mercury_configuration", "merchant_pwd"), ("loyalty_card", "code"),
+            ("odwg_neutralisation", "original"), ("odwg_not_restored", "original")):
         assert it.is_secret(table, column), (table, column)
     for table, column in (
             ("ir_config_parameter", "key"), ("ir_ui_view", "key"), ("sale_order", "payment_token_id"),

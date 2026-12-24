@@ -31,7 +31,9 @@ then applies a catalogue of rules:
 | Mail | Captured as above. On 12.0–15.0 a queued mail forgets the server its message names, since those versions send through a server named by id even when it is archived |
 | Queued jobs | Pending jobs are held, so no runner executes them |
 | Tax and EDI | Go to test mode: the Spanish SII (Odoo's, and OCA's `l10n_es_aeat_sii` / `l10n_es_aeat_sii_oca`), TicketBAI (Odoo's and OCA's), VERI\*FACTU (Odoo's and OCA's), the Malaysian and Greek EDI. The EDI proxy leaves production, including 14.0–16.0, where a missing `account_edi_proxy_client.demo` parameter means production: it is added |
-| Payment | Providers or acquirers leave production |
+| Payment | Providers or acquirers leave production, and their keys are replaced |
+| Point of sale | Card terminals (Adyen, Viva, Worldline, Mercado Pago…) go to test mode or lose their key; Six terminals and cash machines lose their address |
+| Print on demand | Gelato's key is replaced |
 | Delivery | Carriers leave production |
 | Accounts and calendars | OAuth providers are disabled; Google and Microsoft calendar synchronisation stops |
 | Webhooks | Webhook server actions are disabled |

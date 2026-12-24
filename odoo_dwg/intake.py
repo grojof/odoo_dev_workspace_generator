@@ -19,7 +19,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import retire
+from . import neutralise, retire
 from .models import CORE_FLAVOURS, MODULE_NAME_RE
 
 INTAKE_SCHEMA = 1
@@ -249,6 +249,9 @@ SECRET_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # Where a push message reaches a user's browser.
     ("mail_push_device", "endpoint"), ("mail_partner_device", "endpoint"),
     ("res_company", "l10n_pl_edi_session_id"),
+    # Production's values, in a copy that was neutralised: passwords and keys among them.
+    (neutralise.RECORD_TABLE, "original"), (neutralise.RECORD_TABLE, "applied"),
+    (neutralise.NOT_RESTORED_TABLE, "original"),
 })
 #: Columns called a key that only name a record, which the audits read.
 NOT_SECRET: frozenset[tuple[str, str]] = frozenset({
