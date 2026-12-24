@@ -105,6 +105,20 @@ def test_a_field_empty_only_on_archived_records_is_information():
     assert audit.required_result([["acme.thing", "partner_id", "0", "0"]]).verdict == audit.CLEAN
 
 
+def test_a_required_field_hidden_from_the_role_does_not_hide_the_others():
+    candidates = audit.parse_candidates([
+        ["acme.thing", "partner_id", "acme_thing", "t", "many2one", "t", "t"],
+        ["mail.push.device", "keys", "mail_push_device", "t", "char", "f", "f"]])
+    sql = audit.required_counts_sql(candidates)
+    assert sql is not None and "acme_thing" in sql and "mail_push_device" not in sql
+    assert audit.required_counts_sql(candidates[1:]) is None
+    partly = audit.required_result([], candidates)
+    assert partly.verdict == audit.UNREADABLE and "mail.push.device.keys" in partly.detail
+    found = audit.required_result([["acme.thing", "partner_id", "3", "1"]], candidates)
+    assert found.verdict == audit.FOUND and "mail.push.device.keys" in found.detail
+    assert audit.required_result([], candidates[:1]).verdict == audit.CLEAN
+
+
 def test_the_audit_selects_the_lines_the_driver_counts_after_the_14_step():
     from odoo_dwg import templates
     from odoo_dwg.models import MigrationEnv

@@ -47,6 +47,12 @@ All notable changes to this project are documented here. The format is based on
   of every database its PostgreSQL role owns, opened or not: starting one workspace could send, sync or delete in the
   19.0 copies of the others. Its `odoo.conf` now has them off, and says how to run those of one database. **In a
   workspace you already have, use *Manage → Refresh generated files*.**
+- **The read-only role of a client copy no longer reads some secrets.** It could read API keys and two-factor keys (as
+  Odoo stores them), employees' PINs, saved cards, gift card codes and several payment provider keys, and any hidden
+  column through a view that reads it. The list was reviewed against the fields Odoo 17.0 to 20.0 reserves to
+  administrators. **For a role you already have, run *Create the read-only role* again with its name.**
+  `migrate audit` with that role now names the required fields it may not read, and still checks the others.
+- The specification said that role can only connect to its database. It can connect to others, where it reads no data.
 - **Classifying a client's add-ons archive no longer runs what its repositories name.** Git obeys the configuration
   in the `.git` that comes in the archive, which can name programs: a filter, a monitor, a signature program or
   the command that reaches the remote. A prepared archive ran its own code as you, and could contact the client's

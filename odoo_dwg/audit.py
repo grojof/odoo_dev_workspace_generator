@@ -233,13 +233,14 @@ def constraints_result(rows: list[list[str]]) -> Result:
 
 # --- required fields -------------------------------------------------------------------------
 
-#: ``model, field, table, has column, type, table has active``: stored required fields of
+#: ``model, field, table, has column, type, table has active, readable``: stored required fields of
 #: non-transient models that can hold no value. A column that is NOT NULL cannot, so only
 #: nullable columns are candidates, and binaries, which are mostly attachments.
 REQUIRED_CANDIDATES_SQL = """
 SELECT f.model, f.name, cl.relname, col.attname IS NOT NULL, f.ttype,
        EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = cl.oid AND a.attname = 'active'
-               AND NOT a.attisdropped)
+               AND NOT a.attisdropped),
+       col.attname IS NULL OR has_column_privilege(cl.oid, col.attnum, 'SELECT')
 FROM ir_model_fields f JOIN ir_model m ON m.model = f.model AND NOT coalesce(m.transient, false)
 JOIN pg_class cl ON cl.relname = replace(f.model, '.', '_') AND cl.relkind = 'r'
                 AND cl.relnamespace = current_schema()::regnamespace
@@ -262,12 +263,14 @@ class Candidate:
     has_column: bool
     binary: bool
     has_active: bool
+    readable: bool = True    # False for a secret, to the read-only role of a client copy
 
 
 def parse_candidates(rows: list[list[str]]) -> list[Candidate]:
     """The candidates whose names are safe to quote into the counting query; any other is
     dropped rather than risked in SQL."""
-    return [Candidate(r[0], r[1], r[2], r[3] == "t", r[4] == "binary", r[5] == "t")
+    return [Candidate(r[0], r[1], r[2], r[3] == "t", r[4] == "binary", r[5] == "t",
+                      len(r) < 7 or r[6] == "t")
             for r in rows
             if len(r) >= 6 and _MODEL_RE.fullmatch(r[0]) and _IDENT_RE.fullmatch(r[1])
             and _IDENT_RE.fullmatch(r[2])]
@@ -275,7 +278,9 @@ def parse_candidates(rows: list[list[str]]) -> list[Candidate]:
 
 def required_counts_sql(candidates: list[Candidate]) -> str | None:
     """``model, field, empty, empty and active``: one branch per candidate. On a table
-    without ``active`` every record counts as active."""
+    without ``active`` every record counts as active. A column the role cannot read is left
+    out: one alone would refuse the whole query."""
+    candidates = [c for c in candidates if c.readable]
     if not candidates:
         return None
     branches = []
@@ -293,7 +298,10 @@ def required_counts_sql(candidates: list[Candidate]) -> str | None:
     return "\nUNION ALL ".join(branches)
 
 
-def required_result(rows: list[list[str]]) -> Result:
+def required_result(rows: list[list[str]], candidates: list[Candidate] | None = None) -> Result:
+    """``UNREADABLE`` when nothing was found and a column could not be read: it is not clean."""
+    hidden = [f"{c.model}.{c.field}" for c in candidates or [] if not c.readable]
+    unread = f"hidden from this role, not checked: {', '.join(hidden)}" if hidden else ""
     counts = [(r[0], r[1], int(r[2]), int(r[3])) for r in rows
               if len(r) >= 4 and r[2].isdigit() and r[3].isdigit() and int(r[2])]
     active = [c for c in counts if c[3]]
@@ -302,7 +310,10 @@ def required_result(rows: list[list[str]]) -> Result:
              + [f"{m}.{f}: {n} empty, archived only" for m, f, n, _a in archived])
     if active:
         detail = f"empty on archived records only: {len(archived)}" if archived else ""
-        return _listed("required-empty", FOUND, len(active), lines, detail)
+        return _listed("required-empty", FOUND, len(active), lines,
+                       "; ".join(filter(None, (detail, unread))))
+    if hidden:
+        return _listed("required-empty", UNREADABLE, len(hidden), lines, unread)
     if archived:
         return _listed("required-empty", INFO, len(archived), lines)
     return Result("required-empty", CLEAN)

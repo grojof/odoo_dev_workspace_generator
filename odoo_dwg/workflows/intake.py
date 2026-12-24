@@ -191,28 +191,31 @@ def create_reader(env: MigrationEnv) -> None:
         return
     exists = psql_scalar(f"SELECT count(*) FROM pg_roles WHERE rolname = '{role}'", "postgres",
                          env.db_host, env.db_port, env.db_user)
-    rows = psql_rows("SELECT c.relname, a.attname FROM pg_attribute a JOIN pg_class c ON "
-                     "c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE "
-                     "n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0 AND NOT "
-                     "a.attisdropped", record.reference_database, env.db_host, env.db_port,
-                     env.db_user)
-    if exists is None or rows is None:
+    rows, sources = (psql_rows(sql, record.reference_database, env.db_host, env.db_port, env.db_user)
+                     for sql in (it.READER_COLUMNS_SQL, it.READER_VIEWS_SQL))
+    if exists is None or rows is None or sources is None:
         print(level_text("ERROR", tf("Could not read database {}.", record.reference_database)))
         return
     columns = [(r[0], r[1]) for r in rows if len(r) >= 2]
-    grants = it.reader_role_sql(role, record.reference_database, columns)
-    hidden = it.hidden_columns(columns)
+    views = it.exposing_views(columns, [(r[0], r[1], r[2]) for r in sources if len(r) >= 3])
+    grants = it.reader_role_sql(role, record.reference_database, columns, views)
+    hidden = [(t, c) for t, c in it.hidden_columns(columns) if t not in views]
     print(level_text("INFO", tf("{} column(s) will be hidden from {}.", str(len(hidden)), role)))
+    if views:
+        print(level_text("INFO", tf("Views that read a hidden column, hidden whole: {}",
+                                    ", ".join(views))))
     if not apply_if_confirmed(planners.plan_reader_role(env, record.reference_database, role,
                                                         grants, create=exists == "0")):
         return
     _record(env, _replace(record, reader_role=role), [_finding(
         "intake-reader-role", "info", role,
         f"Read-only role {role} on {record.reference_database}: SELECT only, read-only by "
-        f"default, no TEMP, {len(hidden)} secret column(s) hidden; password in ~/.pgpass only.",
-        {"hidden_columns": len(hidden)}, f"psql -h {env.db_host} -U {role} "
+        f"default, no TEMP, {len(hidden)} secret column(s) and {len(views)} view(s) hidden; password "
+        "in ~/.pgpass only.",
+        {"hidden_columns": len(hidden), "hidden_views": len(views)}, f"psql -h {env.db_host} -U {role} "
         f"{record.reference_database}", "none")],
-        {"intake-hidden-columns.tsv": [["table", "column"], *[[a, b] for a, b in hidden]]})
+        {"intake-hidden-columns.tsv": [["table", "column"], *[[a, b] for a, b in hidden],
+                                        *[[view, "*"] for view in views]]})
 
 
 def unpack_archive(env: MigrationEnv) -> None:

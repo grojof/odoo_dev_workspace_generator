@@ -103,6 +103,36 @@ def test_the_reader_role_hides_secrets_column_by_column():
                                           ("res_users", "password"), ("sale_order", "access_token")]
 
 
+def test_a_secret_is_known_by_its_name_or_by_its_table():
+    for table, column in (
+            ("res_users_apikeys", "key"), ("res_users_apikeys", "index"), ("auth_totp_device", "key"),
+            ("payment_token", "provider_ref"), ("hr_employee", "pin"), ("mail_push_device", "keys"),
+            ("payment_provider", "adyen_hmac_key"), ("payment_provider", "ogone_shakey_in"),
+            ("payment_provider", "payu_merchant_salt"), ("payment_provider", "aps_sha_request"),
+            ("res_company", "l10n_tw_edi_ecpay_hashIV"), ("account_journal", "l10n_sa_production_csid_json"),
+            ("auth_passkey_key", "credential_identifier"), ("ir_act_server", "webhook_url"),
+            ("pos_mercury_configuration", "merchant_pwd"), ("loyalty_card", "code")):
+        assert it.is_secret(table, column), (table, column)
+    for table, column in (
+            ("ir_config_parameter", "key"), ("ir_ui_view", "key"), ("sale_order", "payment_token_id"),
+            ("ir_model_fields", "index"), ("product_product", "default_code"), ("res_partner", "ref"),
+            ("stock_move", "shipping_weight"), ("res_partner", "opinion"), ("sale_order", "keyword")):
+        assert not it.is_secret(table, column), (table, column)
+
+
+def test_a_view_over_a_secret_is_hidden_whole_and_so_is_a_view_over_it():
+    columns = [("res_users", "id"), ("res_users", "password"), ("res_partner", "name"),
+               ("v_direct", "p"), ("v_through", "q"), ("v_row", "r"), ("v_safe", "id")]
+    sources = [("v_direct", "res_users", "password"), ("v_through", "v_direct", "p"),
+               ("v_row", "res_users", "id"), ("v_row", "res_users", ""),
+               ("v_safe", "res_users", "id"), ("v_safe", "res_partner", "")]
+    views = it.exposing_views(columns, sources)
+    assert views == ["v_direct", "v_row", "v_through"]
+    sql = it.reader_role_sql("acme_reader", "ACME_original", columns, views)
+    assert 'REVOKE SELECT ON public."v_direct" FROM "acme_reader";' in sql
+    assert 'ON public."v_direct" TO' not in sql and "v_safe" not in sql
+
+
 def test_the_reader_role_refuses_a_name_that_is_not_one():
     with pytest.raises(it.IntakeError):
         it.reader_role_sql("r; DROP", "ACME_original", [])
