@@ -50,20 +50,24 @@ SCHEMAS: dict[str, str] = {
                 'postmaster', 's3cret', 10, true),
                ('Deliberately off', 'smtp.old.example', 25, 'none', NULL, NULL, 20, false);
     """,
+    # Odoo's own constraints: a certificate needs encryption, and 19.0 allows one server per owner.
     "19-era (smtp_authentication NOT NULL)": """
         CREATE TABLE ir_mail_server (
           id serial NOT NULL PRIMARY KEY, name varchar NOT NULL,
           smtp_host varchar NOT NULL, smtp_port integer NOT NULL,
           smtp_encryption varchar NOT NULL, smtp_authentication varchar NOT NULL,
           from_filter varchar, smtp_user varchar, smtp_pass varchar,
-          sequence integer, active boolean);
+          smtp_ssl_certificate bytea, smtp_ssl_private_key bytea, owner_user_id integer UNIQUE,
+          sequence integer, active boolean,
+          CHECK (smtp_encryption != 'none' OR smtp_authentication != 'certificate'));
         CREATE TABLE fetchmail_server (id serial PRIMARY KEY, name varchar, active boolean);
         INSERT INTO ir_mail_server
           (name, smtp_host, smtp_port, smtp_encryption, smtp_authentication,
-           smtp_user, smtp_pass, sequence, active)
+           smtp_user, smtp_pass, sequence, active, from_filter, owner_user_id, smtp_ssl_private_key)
         VALUES ('Client SMTP', 'smtp.client.example', 587, 'starttls', 'certificate',
-                'postmaster', 's3cret', 10, true),
-               ('Deliberately off', 'smtp.old.example', 25, 'none', 'login', NULL, NULL, 20, false);
+                'postmaster', 's3cret', 10, true, 'client.example', 2, 'key'),
+               ('Deliberately off', 'smtp.old.example', 25, 'none', 'login', NULL, NULL, 20, false,
+                NULL, NULL, NULL);
         INSERT INTO fetchmail_server (name, active) VALUES ('IMAP inbox', true);
     """,
 }

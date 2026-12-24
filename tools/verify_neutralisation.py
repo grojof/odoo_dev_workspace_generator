@@ -137,7 +137,7 @@ SCHEMAS: dict[str, str] = {
         CREATE TABLE res_company (id serial PRIMARY KEY, name varchar,
                                   l10n_es_edi_test_env boolean,
                                   l10n_es_edi_verifactu_test_environment boolean,
-                                  l10n_my_edi_mode varchar);
+                                  l10n_my_edi_mode varchar, account_peppol_proxy_state varchar);
         CREATE TABLE account_edi_proxy_client_user (id serial PRIMARY KEY, proxy_type varchar,
                                                     edi_mode varchar, active boolean);
         CREATE TABLE microsoft_calendar_credentials (id serial PRIMARY KEY,
@@ -203,7 +203,7 @@ EXPECTED: dict[str, set[str]] = {
     "16.0-era": {"spain-edi-odoo", "edi-proxy-demo", "microsoft-calendar-users",
                  "microsoft-calendar-stopped", "google-calendar-credentials"},
     "17.0-era": {"spain-edi-odoo", "verifactu-odoo", "my-edi-mode", "edi-proxy", "edi-proxy-my-gr",
-                 "microsoft-calendar-credentials", "push-devices-17", "web-push-keys"},
+                 "microsoft-calendar-credentials", "push-devices-17", "web-push-keys", "peppol-mode"},
     "18.0-era": {"sii-odoo", "ticketbai", "verifactu-odoo", "verifactu-oca", "gr-edi",
                  "my-edi-mode", "edi-proxy", "edi-proxy-my-gr", "cloud-storage",
                  "certificate-password", "certificate-key-password", "sms-twilio", "push-devices",
@@ -222,11 +222,16 @@ AFTER: dict[str, list[tuple[str, str]]] = {
          "true,false"),
     ],
     "16.0-era": [
+        ("SELECT string_agg(synchronization_stopped::text, ',' ORDER BY id) "
+         "FROM google_calendar_credentials", "true,false"),
         ("SELECT value FROM ir_config_parameter WHERE key = 'account_edi_proxy_client.demo'",
          "true"),
     ],
     "17.0-era": [
         ("SELECT endpoint FROM mail_partner_device", neutralise.PUSH_SINK),
+        # Missing means production; and a synchronisation stops with its token gone.
+        ("SELECT value FROM ir_config_parameter WHERE key = 'account_peppol.edi.mode'", "demo"),
+        ("SELECT synchronization_stopped::text FROM microsoft_calendar_credentials", "true"),
         ("SELECT string_agg(value, ',' ORDER BY id) FROM ir_config_parameter "
          "WHERE key LIKE 'mail.%'", ",,"),
         ("SELECT count(*) FROM ir_config_parameter WHERE key = 'account_edi_proxy_client.demo'",
@@ -353,6 +358,20 @@ def main() -> int:
                       cluster.value("SELECT count(*) FROM pg_tables WHERE tablename LIKE "
                                     "'odwg_neutralisation%' OR tablename = "
                                     f"'{neutralise.NOT_RESTORED_TABLE}'", db) == "0")
+
+            # A 12.0 copy, neutralised, migrated past 15.0 and given back: its website has a domain
+            # Odoo can match, and one that already had its scheme is left as it was.
+            cluster.sql("CREATE DATABASE shops")
+            for part in (SCHEMAS["12.0-era"], "INSERT INTO website (name, domain) VALUES "
+                         "('B', 'http://b.example'), ('C', NULL), ('D', 'd.example/')",
+                         neutralise.apply_sql(), "UPDATE ir_module_module SET latest_version = "
+                         "'18.0.1.3' WHERE name = 'base'", neutralise.restore_sql()):
+                if (ran := cluster.sql(part, "shops")).returncode != 0:
+                    raise SystemExit(f"fixture failed: {ran.stderr.strip()}")
+            domains = cluster.value("SELECT string_agg(coalesce(domain, '-'), ' ' ORDER BY id) "
+                                    "FROM website", "shops")
+            check("a website's domain comes back as the migrated version writes it", domains ==
+                  "https://shop.client.example http://b.example - https://d.example", domains)
 
             # A migration drops a column, a table and a row the record names.
             cluster.sql("CREATE DATABASE moved")

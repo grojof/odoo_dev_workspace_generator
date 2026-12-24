@@ -25,7 +25,8 @@ existing mail configuration**. It SHALL deactivate the active `ir_mail_server` r
 capture with a sequence that makes Odoo prefer it.
 
 The added server SHALL be derived from an existing row of that database's own `ir_mail_server`, overriding
-only the fields the capture defines, so that it satisfies whatever columns that version of Odoo requires.
+only the fields the capture defines, so that it satisfies whatever columns that version of Odoo requires. It SHALL
+carry over neither the row's certificate, nor the senders it is limited to, nor its owner.
 Where the table has no rows to derive from, the action SHALL add none and SHALL say that Odoo will fall
 back to the configuration file.
 
@@ -43,6 +44,11 @@ it; otherwise the action SHALL stop naming the value.
 - **WHEN** capture is applied to a database whose `ir_mail_server` points at a real SMTP host
 - **THEN** that server is deactivated with its host, user and password unchanged, a server pointing at the
   capture is added and preferred, and the next mail Odoo sends appears in Mailpit
+
+#### Scenario: A server with a certificate, or a personal one
+
+- **WHEN** the row the server is derived from authenticates with a certificate, or belongs to a user (19.0)
+- **THEN** the capture is added, and takes the mail of every sender
 
 #### Scenario: Capturing twice still captures
 

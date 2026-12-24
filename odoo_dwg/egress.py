@@ -283,7 +283,10 @@ def mail_capture_sql() -> str:
     required columns between 12.0 and 19.0 (``smtp_authentication`` among them),
     and an ``INSERT`` naming columns has to be right for eight schemas.
     ``jsonb_populate_record`` against the table's own row type inherits whatever
-    columns that version has, already satisfying their constraints.
+    columns that version has, already satisfying their constraints. What would tie the
+    copy to the client's server is reset: a certificate, which Odoo refuses without
+    encryption (``certificate_requires_tls``, 15.0 on); the senders it is limited to; and
+    its owner, since 19.0 allows one personal server per user (``_unique_owner_user_id``).
     """
     return (
         f"CREATE TABLE IF NOT EXISTS {CAPTURE_RECORD_TABLE} ("
@@ -314,6 +317,8 @@ def mail_capture_sql() -> str:
         f"'name', '{CAPTURE_SERVER_NAME}', "
         f"'smtp_host', '{MAILPIT_SMTP_HOST}', 'smtp_port', {MAILPIT_SMTP_PORT}, "
         "'smtp_encryption', 'none', 'smtp_user', NULL, 'smtp_pass', NULL, "
+        "'smtp_authentication', 'login', 'smtp_ssl_certificate', NULL, 'smtp_ssl_private_key', NULL, "
+        "'from_filter', NULL, 'owner_user_id', NULL, "
         f"'sequence', {CAPTURE_SERVER_SEQUENCE}, 'active', true))).* "
         "FROM (SELECT * FROM ir_mail_server ORDER BY id LIMIT 1) src RETURNING id) "
         f"INSERT INTO {CAPTURE_RECORD_TABLE} (relation, row_id, role) "
