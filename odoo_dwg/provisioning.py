@@ -50,6 +50,8 @@ class ProvisionFacts:
     host_python: str | None = None
     # Odoo versions this check is scoped to, which set the PostgreSQL floor.
     versions: list[str] = field(default_factory=list)
+    # A WSL distribution shares its network with the others (egress.hardened_settings).
+    wsl: bool = False
     # Optional egress control and mail capture.
     opensnitch_version: str | None = None
     opensnitch_active: bool = False
@@ -75,6 +77,7 @@ def gather_facts(dev_role: str = DEFAULT_DB_ROLE, versions: list[str] | None = N
     opensnitch_version = system.deb_version("opensnitch")
     if opensnitch_version and not system.deb_version("python3-opensnitch-ui"):
         opensnitch_version = None
+    wsl = system.is_wsl()
     return ProvisionFacts(
         os_id=release.get("ID", ""),
         os_version_id=release.get("VERSION_ID", ""),
@@ -96,9 +99,10 @@ def gather_facts(dev_role: str = DEFAULT_DB_ROLE, versions: list[str] | None = N
         uv_pythons=system.uv_python_minors() if uv_present else [],
         host_python=system.detect_python_version(),
         versions=list(versions or []),
+        wsl=wsl,
         opensnitch_version=opensnitch_version,
         opensnitch_active=system.service_active("opensnitch") if opensnitch_version else False,
-        opensnitch_deviations=_opensnitch_deviations() if opensnitch_version else [],
+        opensnitch_deviations=_opensnitch_deviations(wsl) if opensnitch_version else [],
         mailpit_version=system.mailpit_version(egress.MAILPIT_BINARY),
         mailpit_active=system.service_active("mailpit"),
         resolvers=egress.parse_resolvers(system.read_text("/etc/resolv.conf") or ""),
@@ -152,12 +156,12 @@ def _postgres_version_rows(facts: ProvisionFacts) -> list[tuple[str, str, str]]:
     return [("OK", label, tf("{} (Odoo {} requires {})", installed, version, required))]
 
 
-def _opensnitch_deviations() -> list[str]:
+def _opensnitch_deviations(wsl: bool) -> list[str]:
     text = system.read_text(egress.OPENSNITCH_CONFIG)
     if text is None:
         return [tf("config: unreadable")]
     try:
-        return egress.config_deviations(json.loads(text))
+        return egress.config_deviations(json.loads(text), wsl)
     except ValueError:
         return [tf("config: not valid JSON")]
 

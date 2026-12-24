@@ -140,7 +140,7 @@ def _optional_egress(facts: provisioning.ProvisionFacts) -> list:
         )
     )
     if ask_bool("Install or update the outbound firewall (OpenSnitch)?", False):
-        commands += planners.plan_opensnitch(facts.resolvers, facts.opensnitch_version)
+        commands += planners.plan_opensnitch(facts.resolvers, facts.opensnitch_version, facts.wsl)
     if ask_bool("Install or update the local mail capture (Mailpit)?", False):
         commands += planners.plan_mailpit(facts.mailpit_version)
     return commands

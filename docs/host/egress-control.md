@@ -67,7 +67,7 @@ The package's defaults do not match "block unless allowed". The tool changes the
 | `ProcMonitorMethod` | `ebpf` | `proc` | Measured on WSL: with `ebpf`, a process lost its identity after about a minute. Its rules stopped matching and its traffic fell through to the default. Odoo runs for hours. |
 | `InterceptUnknown` | `false` | `true` | With `false`, a connection whose process cannot be found skips **every** rule, including localhost, and is silently denied. WSL's localhost relay is such a connection, so a Windows browser could not open Mailpit's UI. With `true` it goes through the rules: localhost is allowed, and anything else is denied **and logged**. |
 | `Internal.FlushConnsOnStart` | `true` | `false` | Otherwise starting the service would cut every open connection, including your editor's. |
-| `FwOptions.QueueBypass` | `true` | `false` | **Fail closed.** If the service crashes, nothing goes out until it comes back. systemd restarts it within 30 s (`Restart=always`), and a clean stop still restores the network (see [Turning it off](#turning-it-off-or-uninstalling)). Measured: during a crash even GitHub was unreachable, and it recovered on its own. |
+| `FwOptions.QueueBypass` | `true` | `false`; `true` on WSL | **Fail closed**, except on WSL (see [WSL notes](#wsl-notes)). If the service crashes, nothing goes out until it comes back. systemd restarts it within 30 s (`Restart=always`), and a clean stop still restores the network (see [Turning it off](#turning-it-off-or-uninstalling)). Measured: during a crash even GitHub was unreachable, and it recovered on its own. |
 | `LogLevel` | `2` | `2` | Kept at the package's normal level, and checked, so `provision check` flags a debug level left behind by troubleshooting. Debug logs every packet. |
 | `Server.Loggers` | none | `syslog`, `rfc5424` | **Every decision goes to the system journal, with or without the window** (`journalctl -t opensnitch`, see [The permanent record](#the-permanent-record)). The service's own log file does not record decisions at its normal level. |
 
@@ -217,7 +217,7 @@ sudo systemctl start opensnitch
 ```
 
 A clean stop removes the service's firewall hooks. **If the service crashes**, outbound traffic stays blocked,
-because it fails closed, until systemd restarts it (within 30 s). `sudo systemctl restart opensnitch` does it
+because it fails closed, until systemd restarts it (within 30 s). On WSL it is unrestricted meanwhile. `sudo systemctl restart opensnitch` does it
 at once.
 
 ## Mail capture
@@ -295,8 +295,15 @@ legitimate thing to have, and only you know which it is.
 - **`reject` waits.** It behaves like `deny` on WSL, because the WSL kernel is built without
   `CONFIG_INET_DIAG_DESTROY`, which OpenSnitch needs to close a socket at once. Blocking is identical, but Odoo
   waits for its own timeout (about 60 s for SMTP) instead of failing immediately.
-- **Only WSL traffic is filtered.** OpenSnitch sees connections made inside the distro. Windows applications are
-  not affected.
+- **Every running distro is filtered.** WSL distributions share one network, so OpenSnitch in one of them also
+  decides for the others: a host without a rule is blocked there too. Windows applications are not affected.
+- **It fails open.** Closing a distribution kills its services without a clean stop, and the firewall hooks stay
+  in the shared network with nobody behind them. Measured: with `QueueBypass` at `false`, every other
+  distribution lost all its connections, `127.0.0.1` included, until WSL itself restarted. With `true` they keep
+  working. The price is a window without a filter, of up to 30 s, if the service crashes: on a copy of
+  production, neutralise the database and capture its mail as well.
+- **Already provisioned?** `provision check` reports `QueueBypass` until you apply the firewall again. If another
+  distribution has lost its network now, `wsl --shutdown` in PowerShell restores it; it closes every distribution.
 
 ## Keeping the versions current
 

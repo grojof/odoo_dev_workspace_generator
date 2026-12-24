@@ -304,6 +304,11 @@ def read_text(path: str) -> str | None:
         return None
 
 
+def is_wsl() -> bool:
+    """Whether this host is a WSL distribution, which shares its network with the others."""
+    return "microsoft" in (read_text("/proc/sys/kernel/osrelease") or "").lower()
+
+
 def url_status(url: str, timeout: float = 20.0) -> tuple[int | None, str]:
     """The HTTP status a URL finally answers with (redirects followed), or the error.
 
