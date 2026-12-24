@@ -82,7 +82,7 @@ def test_add_version_changes_nothing_until_its_plan_ran(base, monkeypatch):
     assert cfg.versions == ["18.0", "19.0"]
 
 
-@pytest.mark.parametrize("answer", ["19", "20.0", "19.0$(id)"])
+@pytest.mark.parametrize("answer", ["19", "21.0", "19.0$(id)"])
 def test_add_version_refuses_a_bad_version_before_planning(base, monkeypatch, capsys, answer):
     cfg = _loaded(base)
     monkeypatch.setattr(workspace, "ask_text", lambda *a, **k: answer)

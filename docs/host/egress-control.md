@@ -247,7 +247,7 @@ menu. For the database you name, it:
 - records what it deactivated **inside that database**, so the record survives every `pg_dump`/`pg_restore` of
   a migration chain.
 
-It works on Odoo 12 to 19 and asks you to type `CAPTURE`. Running it twice is safe.
+It works on Odoo 12 to 20 and asks you to type `CAPTURE`. Running it twice is safe.
 
 ### Giving the mail back
 

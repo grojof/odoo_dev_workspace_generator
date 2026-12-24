@@ -54,8 +54,12 @@ Source: [`packages.ubuntu.com/noble/python3`](https://packages.ubuntu.com/noble/
 | 17.0 | 3.10 | official | 3.14 | official | 3.10 | 12.0 | official |
 | 18.0 | 3.10 | official | 3.14 | official | 3.12 | 12.0 | official |
 | 19.0 | 3.10 | official | **3.14** | **official** | 3.12 | **13.0** | official |
+| 20.0 | 3.12 | official | 3.14 | official | 3.12 | 16.0 | official |
 
 ¹ Odoo 14's sources disagree with its documentation — see [Known divergences](#known-divergences).
+
+**20.0 is for workspaces only.** OpenUpgrade's 20.0 branch has no scripts for `base`, `account` or `stock` yet (2026-12-24), so
+migrations end at 19.0.
 
 **Recommended is not the maximum.** The recommended column is what this project has actually built and run
 (measured on the reference box, where `uv`'s installable floor is 3.8); the range is what Odoo declares. That
@@ -85,11 +89,13 @@ recommendation, and otherwise defaults to the recommended `uv` interpreter.
 | 18.0 | `MIN_PY_VERSION = (3, 10)` · `MAX_PY_VERSION = (3, 14)` | [`odoo/__init__.py@18.0`](https://raw.githubusercontent.com/odoo/odoo/18.0/odoo/__init__.py) |
 | 19.0 | `MIN_PY_VERSION = (3, 10)` · `MAX_PY_VERSION = (3, 14)` | [`odoo/release.py@19.0`](https://raw.githubusercontent.com/odoo/odoo/19.0/odoo/release.py) |
 | 19.0 | "Changed in version 19: Minimum requirement updated from PostgreSQL 12 to PostgreSQL 13." · "supported versions: 13.0 or above" | [19.0 source install](https://www.odoo.com/documentation/19.0/administration/on_premise/source.html) |
+| 20.0 | `MIN_PY_VERSION = (3, 12)` · `MAX_PY_VERSION = (3, 14)` · `MIN_PG_VERSION = 16` | [`odoo/release.py@20.0`](https://raw.githubusercontent.com/odoo/odoo/20.0/odoo/release.py) |
+| 20.0 | "Changed in version 20: Minimum requirement updated from Python 3.10 to Python 3.12." · "supported versions: 16.0 or above" | [20.0 source install](https://www.odoo.com/documentation/20.0/administration/on_premise/source.html) |
 
 ### How the maxima are derived
 
 No Odoo documentation page states a maximum Python, but the code does: 15.0–18.0 declare `MAX_PY_VERSION` in
-`odoo/__init__.py`, 19.0 in `odoo/release.py`. Above it Odoo starts and logs "Python X is not officially
+`odoo/__init__.py`, 19.0 and 20.0 in `odoo/release.py`. Above it Odoo starts and logs "Python X is not officially
 supported" (`odoo/cli/server.py`). Odoo 14 declares none. For 14 the maximum comes from its `requirements.txt`,
 which splits its pins into buckets by `python_version` and **names the target distribution in the comment**:
 the newest such bucket is the newest interpreter that branch is maintained for. The other rows show the same
@@ -143,8 +149,8 @@ needs is listed once, in [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
 
 | Fact | Primary | Secondary |
 |---|---|---|
-| Python minimum | `raw.githubusercontent.com/odoo/odoo/<v>/odoo/release.py` (19.0) or `.../odoo/__init__.py` (15.0–18.0) → `MIN_PY_VERSION`, then `.../setup.py` → `python_requires` | the version's source-install page |
-| Python maximum | `.../odoo/release.py` (19.0) or `.../odoo/__init__.py` (15.0–18.0) → `MAX_PY_VERSION` | `.../requirements.txt` → newest `python_version` bucket + the distribution its comment names (14.0) |
+| Python minimum | `raw.githubusercontent.com/odoo/odoo/<v>/odoo/release.py` (19.0, 20.0) or `.../odoo/__init__.py` (15.0–18.0) → `MIN_PY_VERSION`, then `.../setup.py` → `python_requires` | the version's source-install page |
+| Python maximum | `.../odoo/release.py` (19.0, 20.0) or `.../odoo/__init__.py` (15.0–18.0) → `MAX_PY_VERSION` | `.../requirements.txt` → newest `python_version` bucket + the distribution its comment names (14.0) |
 | PostgreSQL minimum | the version's source-install page → "supported versions: N.0 or above" | — |
 | Host `python3` / PostgreSQL | `packages.ubuntu.com/<codename>/python3` and `/postgresql` | — |
 

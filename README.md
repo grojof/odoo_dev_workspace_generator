@@ -12,7 +12,7 @@ never changes the host without first showing you every command it will run.
 
 | | |
 |---|---|
-| **Workspaces** | A workspace per client and several Odoo versions (12.0–19.0) side by side. Odoo and OCA code is cloned once and shared. Each instance gets its own venv, `odoo.conf`, `addons-custom` / `addons-oca`, VS Code files set up for the official Odoo extension, and a README. |
+| **Workspaces** | A workspace per client and several Odoo versions (12.0–20.0) side by side. Odoo and OCA code is cloned once and shared. Each instance gets its own venv, `odoo.conf`, `addons-custom` / `addons-oca`, VS Code files set up for the official Odoo extension, and a README. |
 | **Host provisioning** *(optional)* | Build dependencies, PostgreSQL and its role, wkhtmltopdf and rtlcss. Optionally, an outbound firewall that denies by default and asks first (OpenSnitch), and local mail capture (Mailpit). |
 | **Taking in a client copy** | Restores the dump into a reference database that nobody modifies, and creates a read-only role that cannot see secrets. It classifies the client's add-ons and identifies their core (official or OCB, down to the commit). It audits their own modules from their data, and finds data the target will refuse. |
 | **Migration 12 → 19** | Each version uses its own interpreter through `uv`. A preflight checks the host, the dump and add-on coverage. Custom modules are staged. The driver takes a checkpoint after each step, runs your own pre and post hooks, and repairs known OpenUpgrade defects. After the chain it can carry the client's own modules to new names: renamed, merged, replaced or retired, as you decided. |

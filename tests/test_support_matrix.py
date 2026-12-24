@@ -37,7 +37,7 @@ PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 
 
 def test_every_supported_version_has_a_complete_row():
-    assert sorted(ODOO_SUPPORT) == [12, 13, 14, 15, 16, 17, 18, 19]
+    assert sorted(ODOO_SUPPORT) == [12, 13, 14, 15, 16, 17, 18, 19, 20]
     for major, support in ODOO_SUPPORT.items():
         assert support.major == major
         assert support.python_min.value, f"Odoo {major} has no Python floor"
@@ -65,7 +65,7 @@ def test_odoo_states_its_python_maximum_from_15():
         for support in ODOO_SUPPORT.values()
         if support.python_max.value and support.python_max.is_official
     }
-    assert official == {"15.0", "16.0", "17.0", "18.0", "19.0"}
+    assert official == {"15.0", "16.0", "17.0", "18.0", "19.0", "20.0"}
     assert version_support("19.0").python_max.value == "3.14"
     # Declared 3.12, though its requirements.txt reaches Debian 13's 3.13.
     assert version_support("16.0").python_max.value == "3.12"
@@ -92,8 +92,8 @@ def test_a_derived_bound_is_never_described_as_official():
 
 def test_unsupported_version_is_rejected_not_guessed():
     with pytest.raises(ValueError, match="Unsupported Odoo version"):
-        version_support("20.0")
-    assert version_support_or_none("20.0") is None
+        version_support("21.0")
+    assert version_support_or_none("21.0") is None
 
 
 def test_python_range_checks():
@@ -242,7 +242,7 @@ def _doc_version_rows() -> dict[str, list[str]]:
     """Parse the version table of docs/reference/support-matrix.md into {version: cells}."""
     rows: dict[str, list[str]] = {}
     for line in SUPPORT_DOC.read_text(encoding="utf-8").splitlines():
-        if not line.startswith("| 1"):
+        if not line.startswith(("| 1", "| 2")):
             continue
         cells = [cell.strip().strip("*").strip() for cell in line.strip("|").split("|")]
         if re.fullmatch(r"\d+\.0", cells[0]):

@@ -67,16 +67,20 @@ MIGRATION_CHAIN: tuple[str, ...] = (
     "12.0", "13.0", "14.0", "15.0", "16.0", "17.0", "18.0", "19.0",
 )
 
+# What a workspace hosts: one version more, which OpenUpgrade does not migrate to yet
+# (its 20.0 branch has no scripts for base, account or stock on 2026-12-24).
+WORKSPACE_VERSIONS: tuple[str, ...] = (*MIGRATION_CHAIN, "20.0")
 
-def version_error(version: object) -> str | None:
+
+def version_error(version: object, supported: tuple[str, ...] = WORKSPACE_VERSIONS) -> str | None:
     """Why ``version`` is not a supported Odoo version string, or None.
 
-    Exactly one of the chain's ``NN.0`` strings: a version ends up in paths,
+    Exactly one of the ``supported`` ``NN.0`` strings: a version ends up in paths,
     generated scripts and ``odoo.conf``, so anything looser (``18``,
     ``18.0$(…)``) is refused here rather than quoted everywhere downstream."""
-    if isinstance(version, str) and version in MIGRATION_CHAIN:
+    if isinstance(version, str) and version in supported:
         return None
-    return tf("Invalid Odoo version: {!r} (supported: {}).", version, ", ".join(MIGRATION_CHAIN))
+    return tf("Invalid Odoo version: {!r} (supported: {}).", version, ", ".join(supported))
 
 
 def _port_error(label: str, value: object, highest: int = 65535) -> str | None:
@@ -387,6 +391,14 @@ ODOO_SUPPORT: dict[int, VersionSupport] = {
         recommended_python="3.12",
         acquisition="uv",
     ),
+    20: VersionSupport(
+        version="20.0",
+        python_min=Bound("3.12", OFFICIAL, "odoo/odoo@20.0 odoo/release.py MIN_PY_VERSION"),
+        python_max=Bound("3.14", OFFICIAL, "odoo/odoo@20.0 odoo/release.py MAX_PY_VERSION"),
+        postgres_min=Bound("16.0", OFFICIAL, _official_docs("20.0")),
+        recommended_python="3.12",
+        acquisition="uv",
+    ),
 }
 
 
@@ -613,7 +625,7 @@ def migration_chain(source: str, target: str) -> list[str]:
     """Ascending list of target versions from just-after ``source`` up to
     ``target`` (sequential, no skips), e.g. ``13.0``→``18.0`` ⇒ 14,15,16,17,18."""
     for version in (source, target):
-        error = version_error(version)
+        error = version_error(version, MIGRATION_CHAIN)
         if error:
             raise ValueError(error)
     lo, hi = odoo_major(source), odoo_major(target)

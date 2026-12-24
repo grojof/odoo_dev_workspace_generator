@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from odoo_dwg import neutralise  # noqa: E402
 
 REPOS = Path.home() / "odoo-migrations" / ".repos"
-OFFICIAL = ("16.0", "17.0", "18.0", "19.0")
+OFFICIAL = ("16.0", "17.0", "18.0", "19.0", "20.0")
 _ODOO_CITE = re.compile(r"odoo (\d+\.0)(?:-(\d+\.0))? ([\w/.]+)")
 _OCA_CITE = re.compile(r"OCA/([\w-]+)")
 

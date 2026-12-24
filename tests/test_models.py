@@ -161,7 +161,7 @@ from odoo_dwg.models import MigrationEnv as _MigrationEnv  # noqa: E402
 INJECTIONS = ["18.0$(touch /tmp/p)", "18.0\nadmin_passwd = x", "18.0`id`", "18.0; rm -rf ~"]
 
 
-@_pytest.mark.parametrize("version", INJECTIONS + ["18", "20.0", "11.0", "", 18.0, None])
+@_pytest.mark.parametrize("version", INJECTIONS + ["18", "21.0", "11.0", "", 18.0, None])
 def test_workspace_rejects_anything_but_a_supported_version(version):
     cfg = WorkspaceConfig(name="acme", versions=[version])
     cfg.normalize_defaults()  # never raises on a bad value
@@ -208,6 +208,10 @@ def test_valid_profile_values_still_pass():
         cfg.validate()
 
 
-def test_the_chain_is_every_supported_version():
-    from odoo_dwg.models import MIGRATION_CHAIN, ODOO_SUPPORT
-    assert MIGRATION_CHAIN == tuple(f"{major}.0" for major in sorted(ODOO_SUPPORT))
+def test_a_workspace_hosts_every_supported_version_and_a_chain_ends_before_the_last():
+    from odoo_dwg.models import MIGRATION_CHAIN, ODOO_SUPPORT, WORKSPACE_VERSIONS, migration_chain
+    assert WORKSPACE_VERSIONS == tuple(f"{major}.0" for major in sorted(ODOO_SUPPORT))
+    assert MIGRATION_CHAIN == WORKSPACE_VERSIONS[:-1]
+    # OpenUpgrade has no 20.0 for base, account or stock.
+    with _pytest.raises(ValueError, match="20.0.*supported: 12.0.*19.0\\)"):
+        migration_chain("18.0", "20.0")
