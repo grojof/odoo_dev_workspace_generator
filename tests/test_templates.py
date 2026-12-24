@@ -185,6 +185,22 @@ def test_the_generated_config_never_asks_odoo_to_reload_itself():
     assert "max_cron_threads = 1" in conf
 
 
+def test_from_19_a_server_does_not_run_the_jobs_of_databases_nobody_opened():
+    """19.0 lists every database of the role for its scheduled jobs (`cron_database_list`)."""
+    cfg = WorkspaceConfig(name="acme", versions=["18.0", "19.0", "20.0"])
+    cfg.normalize_defaults()
+    for version, threads in (("18.0", 1), ("19.0", 0), ("20.0", 0)):
+        conf = templates.render_odoo_conf(cfg, version)
+        keys = [line for line in conf.splitlines() if line.startswith("max_cron_threads")]
+        assert keys == [f"max_cron_threads = {threads}"], version
+        assert "db_name" not in conf  # it would hide the other databases from the login page
+    readme = templates.render_workspace_readme(cfg)
+    assert "run-odoo19.sh -d acme --max-cron-threads=1" in readme
+    old = WorkspaceConfig(name="acme", versions=["18.0"])
+    old.normalize_defaults()
+    assert "--max-cron-threads" not in templates.render_workspace_readme(old)
+
+
 def test_the_driver_keeps_its_checkpoints_and_logs_to_itself():
     """A checkpoint is a `pg_dump` of a restored copy of production, and the log
     is Odoo's log for it. Removing either line left the suite and both offline

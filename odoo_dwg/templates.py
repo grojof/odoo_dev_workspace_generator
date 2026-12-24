@@ -56,6 +56,23 @@ def _gevent_port_key(version: str) -> str:
     return "gevent_port" if odoo_major(version) >= 16 else "longpolling_port"
 
 
+#: From this major on, a threaded server runs the scheduled jobs of every database its role owns,
+#: opened or not (``odoo/service/server.py``, ``cron_database_list``); before, only of those opened.
+CRON_EVERY_DATABASE_MAJOR = 19
+
+
+def _cron_threads(version: str) -> list[str]:
+    """No scheduled jobs from 19.0 on: one server would run those of the other clients' databases.
+    ``db_name`` would limit them too, but it also hides every other database from the login page."""
+    if odoo_major(version) < CRON_EVERY_DATABASE_MAJOR:
+        return ["max_cron_threads = 1"]
+    return [
+        "; Scheduled jobs are off: from 19.0 on Odoo runs those of every database this role owns, other",
+        "; clients' included. To run one database's, start with: -d <database> --max-cron-threads=1",
+        "max_cron_threads = 0",
+    ]
+
+
 def _smtp_to_capture() -> list[str]:
     """Outgoing mail goes to the local capture (Mailpit): shown there when it runs,
     refused when it does not — never delivered. A mail server stored in the
@@ -87,7 +104,7 @@ def render_odoo_conf(cfg: WorkspaceConfig, version: str) -> str:
         "",
         "; Development posture: threaded mode so the debugger can attach.",
         "workers = 0",
-        "max_cron_threads = 1",
+        *_cron_threads(version),
         # No `reload`: it re-executes the process as soon as watchdog is
         # installed, which detaches the debugger every launch config attaches.
         "dev_mode = qweb,xml",
@@ -407,6 +424,17 @@ def _readme_requirement_changes(version: str) -> str:
     return f"`{replacement}` instead of `{dropped}`"
 
 
+def _readme_scheduled_jobs(cfg: WorkspaceConfig) -> str:
+    affected = [i for i in cfg.instances() if i.major >= CRON_EVERY_DATABASE_MAJOR]
+    if not affected:
+        return ""
+    versions = " and ".join(i.version for i in affected)
+    return (f"Scheduled jobs do not run by themselves on Odoo {versions}: that version runs the jobs of every "
+            "database on this PostgreSQL, not only of the one you opened. Run one from *Settings > Technical > "
+            "Scheduled Actions* (developer mode), or start the server for one database with its jobs on:\n\n"
+            f"```bash\nbash scripts/run-odoo{affected[0].major}.sh -d {cfg.name} --max-cron-threads=1\n```\n\n")
+
+
 def render_workspace_readme(
     cfg: WorkspaceConfig,
     interpreters: dict[str, InterpreterChoice] | None = None,
@@ -504,7 +532,7 @@ distribution's server may answer on a different port.
 `bash scripts/setup_venv.sh` **re**builds every venv from scratch (the workspace was generated with them
 built); run it after changing an interpreter or to repair one.
 
-Mail goes nowhere outside this host: each `odoo.conf` points SMTP at `127.0.0.1:1025`. If the local capture
+{_readme_scheduled_jobs(cfg)}Mail goes nowhere outside this host: each `odoo.conf` points SMTP at `127.0.0.1:1025`. If the local capture
 (Mailpit) is installed, read what Odoo sent at <http://localhost:8025>.
 
 Each instance's `addons_path` is composed of `addons-custom`, the OCA repos, then the shared Odoo `addons`.

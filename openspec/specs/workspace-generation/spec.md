@@ -323,7 +323,10 @@ therefore be redone, rather than leaving a workspace that lists a version whose 
 
 Each generated workspace `odoo.conf` SHALL be a development configuration:
 - `http_interface = 127.0.0.1`, so an instance is reachable from the host only;
-- `workers = 0` and `max_cron_threads = 1`, so Odoo runs threaded and a debugger can attach;
+- `workers = 0`, so Odoo runs threaded and a debugger can attach;
+- `max_cron_threads = 1` up to 18.0, where a threaded server runs the scheduled jobs of the databases it has open,
+  and `max_cron_threads = 0` from 19.0 on, where it runs those of every database its role owns. The config and the
+  workspace's README SHALL say how to run the jobs of one database;
 - `dev_mode = qweb,xml`, and never `reload`: reload re-executes the process on a file change, which detaches
   the debugger every generated launch configuration attaches;
 - `admin_passwd = admin`, Odoo's database-manager password — a development default, documented as such.
@@ -337,7 +340,12 @@ Each generated workspace `odoo.conf` SHALL be a development configuration:
 #### Scenario: Instances listen on loopback only
 
 - **WHEN** any version's config is rendered
-- **THEN** it sets `http_interface = 127.0.0.1`, `workers = 0` and `max_cron_threads = 1`
+- **THEN** it sets `http_interface = 127.0.0.1` and `workers = 0`
+
+#### Scenario: Another client's copy on the same server
+
+- **WHEN** a 19.0 workspace is started, and the same PostgreSQL holds a 19.0 copy of another client
+- **THEN** no scheduled job of that copy runs
 
 ### Requirement: Workspace mail goes to the local capture
 
