@@ -263,6 +263,8 @@ _ES: dict[str, str] = {
     '{} installed but not running': '{} instalado pero no está en ejecución',
     '{} running, not hardened: {}': '{} en ejecución, sin reforzar: {}',
     '{} running, hardened (default deny)': '{} en ejecución, reforzado (denegar por defecto)',
+    '{} running, older than {}: apply the mail capture again to update it':
+        '{} en ejecución, anterior a {}: aplica de nuevo la captura de correo para actualizarla',
     '{} running — SMTP 127.0.0.1:1025, UI :8025':
         '{} en ejecución — SMTP 127.0.0.1:1025, interfaz :8025',
     'Addons layout': 'Layout de addons',

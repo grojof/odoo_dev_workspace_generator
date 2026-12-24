@@ -51,6 +51,8 @@ All notable changes to this project are documented here. The format is based on
 - **A neutralised copy no longer registers in the real Peppol network.** Without its mode parameter, which is the
   normal case, Odoo 17.0 and later work in production. Neutralising only changed the parameter when it was there. It
   now adds it, and the check reports it when it is missing. **Neutralise again the copies that you have open.**
+- **Mailpit is now 1.35.1**, which fixes, among others, a message that could stop it. `provision check` warns when the
+  installed one is older. Apply the mail capture again to update it; it keeps its messages.
 - A neutralised copy also stops the calendar synchronisation, as Odoo does; it only emptied the tokens.
 - **A 19.0 workspace no longer runs the scheduled jobs of other clients' databases.** From 19.0 on, Odoo runs the jobs
   of every database its PostgreSQL role owns, opened or not: starting one workspace could send, sync or delete in the
