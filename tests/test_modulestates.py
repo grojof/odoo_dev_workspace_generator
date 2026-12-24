@@ -16,7 +16,9 @@ def test_only_modules_whose_code_odoo_cannot_find_are_cancelled():
     compile(script, "cancel", "exec")
     assert 'Module.search([("state", "=", "to install")])' in script
     assert "not get_module_path(m.name, display_warning=False)" in script
-    assert "codeless.button_install_cancel()" in script
+    # The values of 18.0's button_install_cancel, which 19.0 does not have.
+    assert 'codeless.write({"state": "uninstalled", "demo": False})' in script
+    assert "button_install_cancel" not in script
     assert "install-pending" in script
 
 

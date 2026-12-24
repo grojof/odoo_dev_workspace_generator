@@ -324,6 +324,10 @@ items are host-dependent.
   auto-install modules "to install" even when their code is gone. The target step now cancels them with
   Odoo's own method, so later module operations no longer stop on inconsistent states.
 
+  Later (change `chains-that-stopped`), those repairs stopped chains they did not expect: to 19.0, from 15.0 to 17.0,
+  and without Accounting or Inventory. Each one now looks for its tables first, and the valuation is aligned at 18.0.
+  Six invented 17.0 databases reached 19.0, where none did before.
+
   Then rows that point at menus (change `keep-menu-references`). A paid module that hides menus from
   users lost its rows on the menus OpenUpgrade replaced. They are kept at the source restore and put back
   at the target, on the same menu or its declared successor. The first client's source rows were kept

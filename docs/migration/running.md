@@ -393,7 +393,7 @@ The layers' quantity can also differ from the stock on hand where the source's q
 disagreed. Odoo 18 values products from their layers, so its valuation screens show neither the source's
 figure nor the stock there is, and its average cost would take the drift in.
 
-For a target from 18.0, after the payments repair and before the checkpoint, the target's own Odoo adds
+For a target from 18.0, the 18.0 step's own Odoo adds, after its other repairs and before its checkpoint,
 one layer per storable product that differs. The layer is labelled "Migration: align to on-hand quantity
 and cost", and its quantity and value bring the product to the stock Odoo values (internal locations, and
 transit ones with a company; not stock another owner holds), at the product's cost.
@@ -406,7 +406,9 @@ transit ones with a company; not stock another owner holds), at the product's co
   listed.
 - Nothing is kept if a journal entry would appear, a cost would change, or a product would not end
   aligned.
-- The list is `logs/<target>-valuation-aligned.tsv`.
+- The list is `logs/18.0-valuation-aligned.tsv`.
+- On the way to 19.0 it also runs at 18.0: 19.0 has no layers, and OpenUpgrade takes this one as the product's
+  cost.
 
 The source valued internal locations only; Odoo 18 also values a transit location with a company. A quant
 in transit therefore makes the 18 figure differ from the source's by exactly its value.
@@ -452,7 +454,8 @@ OpenUpgrade changes some configuration on the way that the operator never asked 
 - **Operation types created active.** 18.0 creates the multi-step reception types (storage, quality
   control, cross-dock) active on every active warehouse, where Odoo creates them archived for a one-step
   warehouse. It fills the default locations 18 requires only on active types.
-- **The invoice-matching rule.** 13.0 deletes Odoo's default reconciliation rule.
+- **The invoice-matching rule.** 13.0 deletes Odoo's default reconciliation rule. 19.0 has no such rules, so there
+  it is only listed.
 - **Journal mail aliases.** 13.0 recreates each journal's alias under the journal's name instead of its
   own.
 
@@ -540,6 +543,16 @@ A field with the same name and another meaning is not seen: an invoice's `name` 
 12.0 and is its number from 13.0, and its `state` no longer says paid. Check exports made on invoices by
 hand.
 
+### Spanish databases: Facturae before the 18.0 step
+
+Odoo 17.0 installs Facturae by itself on a Spanish database, in three modules. 18.0 has one, and OpenUpgrade 18.0
+moves the records of the administrative centres without their model: the step stops with "found record of different
+model". The driver renames the model, its table and the partners' roles before the step (`repair facturae-centres`
+in the step record). If OpenUpgrade gets a script for it, the driver leaves it to that script.
+
+**Load your electronic-invoicing certificates again in 18.0.** Facturae, SII and Veri\*Factu keep them in another
+model there, and OpenUpgrade does not carry them. The step says how many there are (`[warn]`).
+
 ### Pending installs with no code, cancelled after the target step
 
 OpenUpgrade 18.0 patches `update_list` to mark "to install" every auto-install module whose recorded
@@ -548,8 +561,8 @@ the chain make old auto-install modules look satisfied. Odoo skips them and repo
 inconsistent states" at every later module operation.
 
 When the chain crosses 18.0, the target step runs the target's Odoo last before its checkpoint:
-- each pending install whose code Odoo cannot find (`get_module_path`) is cancelled with
-  `button_install_cancel`, as the Apps screen does;
+- each pending install whose code Odoo cannot find (`get_module_path`) is cancelled, as the Apps screen of 18.0
+  does;
 - a pending install whose code exists is left for you to install or cancel.
 
 Both are listed in `logs/<target>-module-states.tsv`. Modules left "to upgrade" with no code are the

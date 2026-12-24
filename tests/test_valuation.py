@@ -44,5 +44,13 @@ def test_the_target_step_aligns_after_the_payments_and_before_its_checkpoint():
     assert "ODWG_VALUATION_LIST=" in sh and "18.0-valuation-aligned.tsv" in sh
 
 
+def test_a_chain_to_19_aligns_at_18_where_the_layers_still_are():
+    sh = _driver(target="19.0")
+    assert sh.count("<<'ODWG_VALUATION'") == 1
+    assert sh.index("# --- step: upgrade to 18.0") < sh.index("<<'ODWG_VALUATION'") \
+        < sh.index('checkpoint "18.0"') < sh.index("# --- step: upgrade to 19.0")
+    assert "18.0-valuation-aligned.tsv" in sh
+
+
 def test_a_source_with_layers_is_not_aligned():
     assert "ODWG_VALUATION" not in _driver(source="13.0")

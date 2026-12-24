@@ -44,8 +44,9 @@ development role is trusted over loopback TCP, not over the Unix socket).
 
 ## Scope & caveats
 
-- **End-to-end chains are validated by hand** on the reference host: 12 → 19 on Odoo 12's demo data, and
-  12 → 18 on a real client copy. The automated suite never runs Odoo.
+- **End-to-end chains are validated by hand** on the reference host: 12 → 19 on Odoo 12's demo data, 12 → 18 on a
+  real client copy, and 17 → 19 on six invented databases, with and without Accounting and Inventory. The automated
+  suite never runs Odoo.
 - The 13.0 step runs the OpenUpgrade *fork's* own `odoo-bin`, because those branches predate
   `--upgrade-path` and `openupgrade_framework` ([layouts](environment.md#two-openupgrade-layouts)).
 - **No container runtime:** every step, 13.0 included, runs in a `uv` virtualenv on the host.

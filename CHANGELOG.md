@@ -45,6 +45,12 @@ All notable changes to this project are documented here. The format is based on
   website. It now comes back with `https://`, as OpenUpgrade writes it.
 - **The mail capture works when the client's first mail server uses a certificate, or is a user's own (19.0).** It
   stopped with a database error.
+- **Migrations to 19.0 end.** Three repairs of the last step used what 19.0 no longer has, and stopped it: the pending
+  installs, the invoice-matching rule and the stock valuation, which is now aligned at 18.0.
+- **Migrations to 18.0 or later end from 15.0, 16.0 and 17.0, and without Accounting or Inventory.** The repairs read
+  columns and tables those databases do not have. A repair of a module that is not installed is now left out.
+- **Spanish 17.0 databases reach 18.0.** OpenUpgrade stopped on Facturae's administrative centres, which Odoo 17.0
+  installs by itself. The step also says how many electronic-invoicing certificates you must load again in 18.0.
 - **A new migration environment to 18.0 or later works again.** OpenUpgrade 18.0 calls a function of
   `openupgradelib` that is not in the version published on PyPI, so the step stopped at `base`. The library now
   comes from its repository, as OpenUpgrade installs it. **If your 18.0 step stops with `has no attribute
