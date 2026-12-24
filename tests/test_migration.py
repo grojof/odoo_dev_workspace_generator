@@ -138,9 +138,21 @@ def test_the_13_step_installs_the_forks_requirements_with_build_constraints():
 def test_venvs_install_applies_the_overrides_file_and_marks_ready():
     env = MigrationEnv(source="15.0", target="16.0")
     cmds = planners.plan_migration_venvs(env)
-    install = next(c.command for c in cmds if "requirements.txt" in c.command)
-    assert "--overrides" in install and "overrides-16.0.txt" in install
+    install = next(c.command for c in cmds if "--overrides" in c.command)
+    assert "requirements.txt" in install and "overrides-16.0.txt" in install
     assert str(env.venv_ready_marker("16.0")) in cmds[-1].command
+
+
+def test_pip_installs_the_package_uv_cannot_read_before_the_requirements():
+    env = MigrationEnv(source="16.0", target="18.0")
+    cmds = [c.command for c in planners.plan_migration_venvs(env)]
+    # 17.0 runs on Python 3.10, for which Odoo pins PyPDF2 1.26.0; 18.0 on 3.12, for which it does not.
+    (by_pip,) = [i for i, c in enumerate(cmds) if "-m pip install" in c]
+    (by_uv,) = [i for i, c in enumerate(cmds) if "overrides-17.0.txt" in c and "uv pip install" in c]
+    assert "odoo-17.0/requirements.txt" in cmds[by_pip].replace("\\", "/") and by_pip < by_uv
+    # The source version a demo database is built with has the same pin.
+    seed = planners.plan_seed_environment(MigrationEnv(source="12.0", target="13.0"))
+    assert any("-m pip install" in c.command for c in seed)
 
 
 def test_openupgradelib_comes_from_its_repository_as_openupgrade_installs_it():

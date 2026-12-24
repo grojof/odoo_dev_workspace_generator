@@ -469,6 +469,8 @@ _ES: dict[str, str] = {
     "Create requirements directory": "Crear el directorio de requirements",
     "Create uv venv (Python {}) for Odoo {}": "Crear el venv uv (Python {}) para Odoo {}",
     "Update openupgradelib for Odoo {}": "Actualizar openupgradelib para Odoo {}",
+    "Install PyPDF2 for Odoo {} with pip, because uv cannot read its package":
+        "Instalar PyPDF2 para Odoo {} con pip, porque uv no puede leer su paquete",
     "Install psycopg2-binary for Odoo {}": "Instalar psycopg2-binary para Odoo {}",
     "Mark Odoo {} venv as ready": "Marcar el venv de Odoo {} como listo",
     "Mark the venv {} ready": "Marcar el venv {} como listo",

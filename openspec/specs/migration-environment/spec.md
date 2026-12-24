@@ -40,6 +40,9 @@ install that version's `requirements.txt` with a per-version `overrides-<ver>.tx
 `psycopg2-binary` and `openupgradelib`. The library SHALL come from the head of its own repository, as OpenUpgrade
 installs it, because the scripts call functions no published release has yet.
 
+`PyPDF2` SHALL be installed by `pip`, at the version and for the interpreters that version's `requirements.txt`
+says, before `uv` installs the rest: 1.26.0 is only published in a tar format `uv` refuses since 0.13.
+
 Where a version's dependencies cannot be *built* by a current toolchain, the system SHALL also write a
 per-version `constraints-<ver>.txt` and apply it with `uv pip install --build-constraints`, constraining the
 build environment rather than the installed set — the 13.0 branch needs `setuptools<58` because
@@ -66,6 +69,11 @@ OpenUpgrade checkout is about to be cloned, SHALL get the library again, and not
 
 - **WHEN** the environment is generated for a step running Odoo 14
 - **THEN** the plan builds the venv with `uv venv --python 3.8` and installs requirements plus the overrides and `openupgradelib`
+
+#### Scenario: A step whose Odoo pins a package uv cannot read
+
+- **WHEN** the environment is generated for a step running on Python 3.8 or 3.10
+- **THEN** the plan installs that version's own `PyPDF2` pin with `pip`, and then its requirements with `uv`
 
 #### Scenario: A half-built venv is rebuilt on the next generation
 
