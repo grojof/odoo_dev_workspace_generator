@@ -63,9 +63,11 @@ class Coverage:
     # ``{version: {module: directory}}`` — why a module above is missing though its
     # directory is there: the manifest says ``installable: False``.
     unported: dict[str, dict[str, str]] = field(default_factory=dict)
-    # ``{version: [module]}`` — Odoo's own modules, dropped upstream, which the
-    # upgrade removes by itself.
+    # ``{version: [module]}`` — Odoo's own modules, dropped upstream.
     warnings: dict[str, list[str]] = field(default_factory=dict)
+    # ``{version: [(module, name at the step, repository)]}`` — modules that were Odoo's and
+    # that OpenUpgrade renames to one no source has: somebody else's now, usually OCA's.
+    moved: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)
     # Modules resolved from the operator's own per-version custom directory.
     customs: set[str] = field(default_factory=set)
     # ``{version: [(module, decision, reason)]}`` — a module with no successor
@@ -194,6 +196,20 @@ def read_apriori(path: Path) -> dict[str, str]:
     return mapping
 
 
+def repository_in_apriori(text: str, module: str) -> str:
+    """The repository an ``apriori.py`` lists ``module`` under, such as ``OCA/web``, or "".
+
+    Its entries are grouped under comments that name it. The driver embeds this function."""
+    heading = ""
+    for line in text.splitlines():
+        words = line.split()
+        if len(words) == 2 and words[0] == "#":
+            heading = words[1]
+        elif words and words[0] == f'"{module}":':
+            return heading if "/" in heading and not heading.endswith("...") else ""
+    return ""
+
+
 def apriori_path(env: MigrationEnv, version: str) -> Path:
     """Where a step's OpenUpgrade checkout declares its module renames/merges."""
     return env.apriori_file(version)
@@ -280,8 +296,8 @@ def gather_coverage(
     A module counts as covered when it resolves directly, or when the successor
     OpenUpgrade declares for it (renamed or merged) resolves — a 12 → 19 chain is
     full of core modules Odoo renamed, and asking the operator to supply those is
-    asking for the impossible. What is left is Odoo's own dropped code (a warning;
-    the upgrade removes it) or somebody else's (blocking; the step needs it).
+    asking for the impossible. What is left is code Odoo dropped or gave away (a
+    warning) or somebody else's (blocking; the step needs it).
 
     Every step is native, so every step's coverage is verifiable."""
     coverage = Coverage()
@@ -292,6 +308,8 @@ def gather_coverage(
     # up at every step reported a module absorbed at 13.0 as missing at 14.0 and
     # blocked the run, telling the operator to supply code that should not exist.
     carried = {module: module for module in modules}
+    # Whose each one is since a step renamed it to a module no source of that step has.
+    away: dict[str, str] = {}
     for version in env.chain():
         sources = coverage_sources(env, version)
         if not any(exists(src) for src in sources):
@@ -303,6 +321,7 @@ def gather_coverage(
         blocking: list[str] = []
         unported: dict[str, str] = {}
         warnings: list[str] = []
+        moved: list[tuple[str, str, str]] = []
         decided: list[tuple[str, str, str]] = []
         stale: list[tuple[str, str, str]] = []
         recorded = {d.module: d for d in (decisions or [])
@@ -321,6 +340,10 @@ def gather_coverage(
                 # Declared is enough to carry it: the rename happens whether or
                 # not the successor is on disk for this step.
                 carried[module] = successor
+            if found is not None or resolved_successor:
+                away.pop(module, None)
+            elif successor:
+                away[module] = _repository(env, version, name) or away.get(module, "")
             # Under any name the module has in this chain — the one the operator
             # started with, the one this step knows it by, or the one it is about
             # to become. A decision is recorded against a module, and a rename
@@ -347,7 +370,10 @@ def gather_coverage(
                 if skipped is not None:
                     unported[module] = str(skipped)
                 if is_odoo_authored(authors.get(module)):
-                    warnings.append(module)
+                    if module in away:
+                        moved.append((module, carried[module], away[module]))
+                    else:
+                        warnings.append(module)
                 else:
                     blocking.append(module)
             elif found.parent == sources[0]:
@@ -384,6 +410,8 @@ def gather_coverage(
             coverage.unported[version] = unported
         if warnings:
             coverage.warnings[version] = warnings
+        if moved:
+            coverage.moved[version] = moved
         if decided:
             coverage.decided[version] = decided
         if stale:
@@ -399,6 +427,14 @@ def gather_coverage(
         else:
             del coverage.stale[version]
     return coverage
+
+
+def _repository(env: MigrationEnv, version: str, module: str) -> str:
+    try:
+        text = apriori_path(env, version).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
+    return repository_in_apriori(text, module)
 
 
 def _overtaken(
@@ -530,13 +566,22 @@ def preflight_rows(
             rows.append(("WARN", tf("Decision no longer holds ({})", version),
                          tf("{} was decided {} — {}", module, decision, why)))
 
-    # Odoo's own modules, dropped upstream: named, but never a reason to refuse —
-    # the upgrade uninstalls them and there is nothing for the operator to supply.
+    # Odoo's own modules, dropped upstream: named, but never a reason to refuse. OpenUpgrade
+    # moves the data of some into another module; the rest stay installed, without code.
     for version, dropped in sorted((coverage.warnings if coverage else {}).items()):
         listing = ", ".join(dropped[:8]) + ("…" if len(dropped) > 8 else "")
         rows.append(("WARN", tf("Dropped by Odoo ({})", version),
-                     tf("{} — not in {} and not renamed; OpenUpgrade removes them",
-                        listing, version)))
+                     tf("{} — not in {} and not renamed. The end of the chain names the ones "
+                        "still installed", listing, version)))
+
+    # Odoo's until this chain, somebody else's now. Not blocking: most clients have them only
+    # because Odoo installed them by itself.
+    for version, moved in sorted((coverage.moved if coverage else {}).items()):
+        for module, name, repository in moved:
+            rows.append(("WARN", tf("No longer Odoo's ({})", version),
+                         tf("{} is {} now, and no source of the step has it. If the client uses it, add its "
+                            "repository; if not, retire it with the name the end of the chain gives",
+                            module, f"{name} ({repository})" if repository else name)))
 
     for module in sorted(customs or ()):
         rows.append(("WARN", tf("Custom module {}", module),

@@ -12,6 +12,7 @@ pages (see docs/).
 
 from __future__ import annotations
 
+import inspect
 import json
 import shlex
 from importlib import resources
@@ -28,6 +29,7 @@ from . import (
     modulestates,
     neutralise,
     payments,
+    preflight,
     retire,
     savedpaths,
     sourceconfig,
@@ -2109,8 +2111,11 @@ def _render_coverage_helper() -> str:
             '# Exact spellings only: OCA authors contain "Odoo" and must not pass.',
             'ODOO_AUTHORS = {"odoo s.a.", "odoo sa", "openerp s.a.", "openerp sa", "odoo"}',
             "renames = {}",
+            *inspect.getsource(preflight.repository_in_apriori).splitlines(),
+            'text = ""',
             "try:",
-            '    tree = ast.parse(open(apriori, encoding="utf-8").read())',
+            '    text = open(apriori, encoding="utf-8").read()',
+            "    tree = ast.parse(text)",
             "except (OSError, ValueError, SyntaxError):",
             '    print("[coverage] %s: no readable apriori.py — renames unknown" % version,',
             "          file=sys.stderr)",
@@ -2145,7 +2150,7 @@ def _render_coverage_helper() -> str:
             "    print('[coverage] %s: its sources are not on disk — regenerate the"
             " environment' % version, file=sys.stderr)",
             "    raise SystemExit(1)",
-            "blocking, dropped, settled, unmet = [], [], [], []",
+            "blocking, dropped, moved, settled, unmet = [], [], [], [], []",
             'modules_tsv = os.environ.get("ODWG_MODULES_TSV", "")',
             "if not modules_tsv.strip():",
             '    print("[coverage] %s: no module list to check" % version, file=sys.stderr)',
@@ -2167,8 +2172,14 @@ def _render_coverage_helper() -> str:
             "    if not name:",
             "        continue",
             "    successor = renames.get(name)",
-            '    carried.append("%s\\t%s\\t%s" % (successor or name, author, original))',
             "    found = where(name)",
+            "    # Whose it is since a step renamed it to a module no source of that step has.",
+            '    away = parts[3] if len(parts) > 3 else ""',
+            "    if found is not None or (successor and resolves(successor)):",
+            '        away = ""',
+            "    elif successor:",
+            '        away = repository_in_apriori(text, name) or away or "?"',
+            '    carried.append("%s\\t%s\\t%s\\t%s" % (successor or name, author, original, away))',
             "    if found is not None:",
             "        absent = [d for d in depends_of(found) if not resolves(d)]",
             "        if absent:",
@@ -2186,12 +2197,20 @@ def _render_coverage_helper() -> str:
             "        # successor that does — the sources are never overruled.",
             "        settled.append((name, answer.get(\"decision\", \"\"), answer.get(\"reason\", \"\")))",
             "    elif author.strip().lower() in ODOO_AUTHORS:",
-            "        dropped.append(name)",
+            "        if away:",
+            "            moved.append((original, successor or name, away))",
+            "        else:",
+            "            dropped.append(name)",
             "    else:",
             "        blocking.append(name)",
             "for name in dropped:",
-            '    print("[coverage] %s is not in %s and is not renamed — Odoo dropped it; '
-            'OpenUpgrade removes it" % (name, version), file=sys.stderr)',
+            '    print("[coverage] %s is not in %s and is not renamed: Odoo dropped it. The end of the "',
+            '          "chain names it if it is still installed" % (name, version), file=sys.stderr)',
+            "for original, name, repository in moved:",
+            '    print("[coverage] %s is %s in %s, no longer Odoo\'s, and no source of the step has it. If the "',
+            '          "client uses it, add its repository; if not, retire it with the name the end of the chain gives"',
+            '          % (original, name + (" (%s)" % repository if repository != "?" else ""), version),',
+            "          file=sys.stderr)",
             "for name, decision, reason in settled:",
             '    print("[coverage] %s: %s for %s — as you recorded%s" % (name, decision, version,',
             '          (" (" + reason + ")") if reason else ""), file=sys.stderr)',
@@ -2219,7 +2238,7 @@ def _render_preflight_db(env: MigrationEnv) -> str:
     declared-source match from ir_module_module, then per-step addons coverage.
 
     Coverage asks for each module's author as well as its name, because that is
-    what separates a core module Odoo dropped (the upgrade removes it) from code
+    what separates a core module Odoo dropped or gave away from code
     the step genuinely needs."""
     source_major = odoo_major(env.source)
     lines = [
@@ -2426,11 +2445,10 @@ else
     die "checkpoints in $CK came from another source dump — remove that whole directory to start over"
   fi
   if [ "$REDO_MODULES" = 1 ]; then
-    # The working database holds the stage's result: the stage restores the target first.
-    if have_ck "$MODULES_CK"; then
-      rm -f "$CK/$MODULES_CK.dump"
-      : > "$MODULES_DIRTY"
-    fi
+    # The stage restores the target first: the working database holds the stage's result or,
+    # when it carried nothing, a target without the tables kept for the stage.
+    rm -f "$CK/$MODULES_CK.dump"
+    : > "$MODULES_DIRTY"
     echo "[init] --redo-modules: the client-modules stage runs again"
   fi
   # A failed step leaves the working DB half-migrated: resume from the newest

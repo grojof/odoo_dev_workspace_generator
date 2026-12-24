@@ -51,9 +51,12 @@ Odoo skips it with a warning, ends the step well, and never runs its migration s
 A module that resolves nowhere and that OpenUpgrade does not account for SHALL be classified by its recorded
 author:
 
-- authored by Odoo — a core module dropped upstream. Reported as a **warning** naming the module and the
-  step, and it SHALL NOT block the migration, because the upgrade itself removes it and the operator has
-  nothing to supply.
+- authored by Odoo, and renamed by OpenUpgrade at this step or an earlier one to a module that step has no
+  code for — a module somebody else maintains now. Reported as a **warning** naming the module, its new name,
+  the step, and the repository the step's `apriori.py` lists it under. It SHALL NOT block the migration.
+- authored by Odoo otherwise — a core module dropped upstream. Reported as a **warning** naming the module and
+  the step, and it SHALL NOT block the migration. The report SHALL NOT say that the upgrade removes it: the
+  upgrade moves the data of some into another module, and leaves the rest installed without code.
 - authored by anyone else — code the step genuinely needs. Reported as **blocking**, naming the module, the
   step, and the exact directory where the operator should place it.
 
@@ -94,6 +97,13 @@ classification, so that the two cannot disagree about whether a chain can run.
 - **WHEN** an Odoo-authored module is installed, resolves in no source of step 14.0, and that step's
   OpenUpgrade checkout declares neither a rename nor a merge for it
 - **THEN** it is reported as a warning naming the module and the step, and the chain is still allowed to run
+
+#### Scenario: A core module that is OCA's from a step on
+
+- **WHEN** `account_bank_statement_import`, authored by Odoo, is installed, 14.0's OpenUpgrade renames it to
+  `account_statement_import` under `OCA/bank-statement-import`, and no source has that module
+- **THEN** the preflight and the driver warn at 14.0 and at each later step with the new name and
+  `OCA/bank-statement-import`, do not say Odoo dropped it, and the chain is still allowed to run
 
 #### Scenario: The driver refuses only on the blocking class
 

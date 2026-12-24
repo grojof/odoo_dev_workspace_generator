@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format is based on
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed
+- **Migrations say what happens to modules that stop being Odoo's.** Coverage said OpenUpgrade removes them, and it
+  does not: `account_bank_statement_import`, in most databases with Accounting, ended installed without code. Now it
+  names the OCA repository that has it, and the end of the chain names what is left and how to retire it.
+- **`run_migration.sh --redo-modules` starts from the target checkpoint** also when the earlier run had nothing to
+  carry. It ran on the finished database, and the saved filters the chain archived stayed archived.
 - **Workspaces have the Python libraries of their OCA and client repositories.** Only Odoo's own were installed, and
   many modules ended in `Python library not installed`. **In a workspace you already have, run *Refresh shared
   repos*.**

@@ -944,6 +944,13 @@ def main() -> int:
               and after.returncode == 0 and restores() == before + 2
               and "[modules] nothing to carry" in after.stdout,
               failed.stderr[-300:] + after.stdout[-300:])
+        # The kept tables the stage needs are gone from a database whose run completed, also when
+        # that run carried nothing.
+        redone = subprocess.run(
+            ["bash", str(script), "source.dump", "--redo-modules"], cwd=root, capture_output=True,
+            text=True, env={**env_refuse, "ODWG_REFUSE": ""})
+        check("--redo-modules restores the target checkpoint after a stage that carried nothing too",
+              redone.returncode == 0 and restores() == before + 3, redone.stderr[-400:])
         # A module split while porting: the first module takes it, the others are installed.
         calls.unlink(missing_ok=True)
         decide([{"module": "old_a", "decision": "renamed", "to": ["acme_new", "acme_repl"]}])

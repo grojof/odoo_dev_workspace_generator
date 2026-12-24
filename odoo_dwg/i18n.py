@@ -302,8 +302,13 @@ _ES: dict[str, str] = {
     "{} — {} says installable: False, so Odoo skips it":
         "{} — {} dice installable: False, así que Odoo se lo salta",
     "{} — place each module's {} branch in {}": '{} — coloca la rama {} de cada módulo en {}',
-    '{} — not in {} and not renamed; OpenUpgrade removes them':
-        '{} — no están en {} ni renombrados; OpenUpgrade los elimina',
+    '{} — not in {} and not renamed. The end of the chain names the ones still installed':
+        '{} — no están en {} ni renombrados. El final de la cadena nombra los que sigan instalados',
+    "No longer Odoo's ({})": 'Ya no es de Odoo ({})',
+    '{} is {} now, and no source of the step has it. If the client uses it, add its repository; if not, '
+    'retire it with the name the end of the chain gives':
+        '{} es ahora {}, y no está en ninguna fuente del paso. Si el cliente lo usa, añade su repositorio; '
+        'si no, retíralo con el nombre que da el final de la cadena',
     'needs per-version adapted code (and migrations/ scripts when data changes) — presence is not sufficient; see the staging workflow':
         'necesita código adaptado a cada versión (y scripts migrations/ cuando cambian datos) — estar presente no basta; ver el flujo de staging',
     # validation errors (models.py)
@@ -1191,6 +1196,10 @@ _ES: dict[str, str] = {
     "`to` is only for renamed or replaced, not {}":
         "`to` es solo para renamed o replaced, no para {}",
     "{} is not a module name": "{} no es un nombre de módulo",
+    "installed with no code at {}, and no decision names it. Odoo repeats \"Some modules have inconsistent "
+    "states\" until it is decided dropped (odoo-dwg migrate decide)":
+        "instalado sin código en la {}, y ninguna decisión lo nombra. Odoo repite «Some modules have "
+        "inconsistent states» hasta que se decida dropped (odoo-dwg migrate decide)",
     "carried to itself": "se traslada a sí mismo",
     "{} resolves in none of the {} sources": "{} no está en ninguna de las fuentes de la {}",
     "{} has no readable manifest": "{} no tiene un manifiesto legible",

@@ -8,6 +8,8 @@ cases below are the ones a real 12 -> 19 run produced.
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -227,7 +229,71 @@ def test_rows_keep_the_two_classes_apart():
     dropped = next(r for r in rows if r[1] == "Dropped by Odoo (16.0)")
     assert blocking[0] == "MISSING" and "client_sales" in blocking[2]
     assert dropped[0] == "WARN" and "web_diagram" in dropped[2]
-    assert "OpenUpgrade removes them" in dropped[2]
+    assert "names the ones still installed" in dropped[2]
+
+
+APRIORI = '''renamed_modules = {
+    # odoo
+    "mine": "still_mine",
+    # OCA/bank-statement-import
+    "importer": "oca_importer",  # from odoo
+}
+merged_modules = {}
+'''
+
+
+def _moved_chain(tmp_path, monkeypatch):
+    """13.0 -> 15.0: 14.0 renames one module within Odoo and gives another away; Odoo drops the first at 15.0."""
+    monkeypatch.setattr(MigrationEnv, "base_dir", str(tmp_path))
+    env = MigrationEnv(source="13.0", target="15.0")
+    for version, text in (("14.0", APRIORI), ("15.0", "renamed_modules = {}")):
+        path = preflight.apriori_path(env, version)
+        path.parent.mkdir(parents=True)
+        path.write_text(text, encoding="utf-8")
+        (env.odoo_clone_dir(version) / "addons").mkdir(parents=True)
+    module = env.odoo_clone_dir("14.0") / "addons" / "still_mine"
+    module.mkdir()
+    (module / "__manifest__.py").write_text("{}")
+    return env
+
+
+def test_a_module_given_away_is_told_from_one_odoo_dropped(tmp_path, monkeypatch):
+    env = _moved_chain(tmp_path, monkeypatch)
+    coverage = preflight.gather_coverage(
+        env, ["importer", "mine"], authors={"importer": "Odoo S.A.", "mine": "Odoo S.A."})
+    given = ("importer", "oca_importer", "OCA/bank-statement-import")
+    assert coverage.moved == {"14.0": [given], "15.0": [given]}
+    assert coverage.warnings == {"15.0": ["mine"]} and not coverage.blocking
+    db = preflight.DbFacts(declared_source="13.0", base_version="13.0.1.3", installed_modules=["importer", "mine"])
+    rows = preflight.preflight_rows(preflight.HostFacts(uv=True), db, coverage)
+    row = next(r for r in rows if r[1] == "No longer Odoo's (14.0)")
+    assert row[0] == "WARN" and "importer is oca_importer (OCA/bank-statement-import) now" in row[2]
+
+
+def test_the_driver_tells_them_apart_too(tmp_path, monkeypatch):
+    from odoo_dwg import templates
+
+    env = _moved_chain(tmp_path, monkeypatch)
+    modules, said = "importer\tOdoo S.A.\nmine\tOdoo S.A.", {}
+    for version in env.chain():
+        sources = " ".join(str(path) for path in env.coverage_dirs(version))
+        ran = subprocess.run(
+            ["bash", "-c", templates._render_coverage_helper() + f"\ncoverage_step {version} "
+             f"{preflight.apriori_path(env, version)} custom none.json {sources}"],
+            capture_output=True, text=True, env={**os.environ, "ODWG_MODULES_TSV": modules})
+        assert ran.returncode == 0, ran.stderr
+        modules, said[version] = ran.stdout, ran.stderr
+    for version in env.chain():
+        assert (f"importer is oca_importer (OCA/bank-statement-import) in {version}, no longer Odoo's"
+                in said[version])
+    assert "mine" not in said["14.0"] and "still_mine is not in 15.0 and is not renamed" in said["15.0"]
+
+
+def test_the_repository_is_read_from_the_comment_above():
+    find = preflight.repository_in_apriori
+    assert find(APRIORI, "importer") == "OCA/bank-statement-import"
+    assert find(APRIORI, "mine") == find(APRIORI, "nowhere") == find("", "importer") == ""
+    assert find('    # OCA/...\n    "a": "b",', "a") == ""
 
 
 # --- the driver must apply the same rule ------------------------------------
@@ -260,7 +326,7 @@ def test_driver_fails_on_the_blocking_class_and_on_unmet_dependencies():
     assert "sys.exit(1 if blocking or unmet else 0)" in sh
     assert 'fail "addons coverage incomplete' in sh
     # A dropped Odoo module is reported, never fatal.
-    assert "OpenUpgrade removes it" in sh
+    assert "Odoo dropped it" in sh
 
 
 # --- the <= 13 layout: the fork is Odoo, with its own core add-ons ------------
