@@ -49,6 +49,8 @@ MESSAGES = {
     "bad-when": "`when` can only be before-chain, on a dropped or replaced decision, not {}",
     "dependent": "{} depends on it and is installed, but is not retired before the chain",
     "bad-loss": "{} is not a table or table.column name",
+    "undecided": "installed with no code at {}, and no decision names it. Odoo repeats \"Some modules "
+                 "have inconsistent states\" until it is decided dropped (odoo-dwg migrate decide)",
 }
 
 #: When a ``dropped`` or ``replaced`` decision may retire its module instead of at the target.
@@ -229,6 +231,12 @@ def plan(entries: list, source: str, target: str, read, installed=None) -> dict:
             uninstalls.append(module)
         else:
             uninstalls.append(module)
+
+    named = {entry["module"] for entry in pair}
+    for module in sorted((installed or set()) - named):
+        found = read(module)
+        if found is None or (found["manifest"] or {}).get("installable", True) is False:
+            problem(module, WARNING, "undecided", [target])
 
     news = [new for _, new in renames]
     for new in sorted(set(news)):

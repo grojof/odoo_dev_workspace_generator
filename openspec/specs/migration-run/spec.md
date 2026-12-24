@@ -572,7 +572,8 @@ module it updated or installed is installed afterwards, since Odoo skips a modul
 succeeds.
 
 A decided module that is not installed SHALL be skipped and named. A `kept` or `deferred` module still
-installed with no code at the target SHALL be named, and left as it is.
+installed with no code at the target SHALL be named, and left as it is. A module installed with no code at
+the target that no decision names SHALL be named as a warning, by the name to decide on, and left as it is.
 
 When no decision asks for anything, the stage SHALL say so and change nothing. Otherwise the stage SHALL
 neutralise the database, write its own checkpoint `<target>-modules`, and record itself in the step record
@@ -583,7 +584,15 @@ replaced by the target checkpoint before the stage decides anything, including t
 carry; the run SHALL never end on a database carried half-way.
 
 The driver SHALL accept `--redo-modules`, which removes the stage's checkpoint once the checkpoints are known
-to come from the given dump, so the stage alone runs again from the target checkpoint.
+to come from the given dump, so the stage alone runs again from the target checkpoint. It SHALL restore that
+checkpoint also when the earlier run carried nothing.
+
+#### Scenario: A module nobody decided on, left without code
+
+- **WHEN** the chain ends with `account_statement_import_file` installed, no source of the target has it, and
+  no decision names it
+- **THEN** the stage names it as a warning and goes on, and once it is decided `dropped`, `--redo-modules`
+  uninstalls it
 
 #### Scenario: Two old modules folded into one new module
 

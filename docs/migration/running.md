@@ -576,7 +576,27 @@ When the chain crosses 18.0, the target step runs the target's Odoo last before 
 - a pending install whose code exists is left for you to install or cancel.
 
 Both are listed in `logs/<target>-module-states.tsv`. Modules left "to upgrade" with no code are the
-client's own, waiting for their port; `decisions.json` and the client-modules stage deal with those.
+client's own, waiting for their port, or were Odoo's; `decisions.json` and the client-modules stage deal with
+those.
+
+### Modules that were Odoo's and no longer are
+
+Odoo stops shipping some modules along the chain. None of them stops it, and coverage names them:
+
+- `no longer Odoo's`: OpenUpgrade renames it to a module in another repository, and names the repository. Any
+  12.0 or 13.0 database with Accounting usually has one: `account_bank_statement_import`, which is in
+  `OCA/bank-statement-import` from 14.0 on. If the client uses it, add that repository to every step before
+  you migrate. If not, leave it.
+- `Odoo dropped it`: it has no new name. OpenUpgrade moves the data of some into another module.
+
+What is still installed without code at the end is named by the client-modules stage. Odoo writes "Some modules
+have inconsistent states" at every update until you decide it, with the name the stage gives:
+
+```bash
+odoo-dwg migrate decide account_statement_import_file --source 12.0 --target 18.0 --decision dropped \
+  --reason "the client does not import bank statements" --write
+./run_migration.sh data/source.dump --redo-modules
+```
 
 ### When a module has no code anywhere: `decisions.json`
 

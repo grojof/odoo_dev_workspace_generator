@@ -407,11 +407,25 @@ def test_nothing_is_uninstalled_unless_everything_was_installed():
     assert check < stage.index("button_immediate_uninstall()")
 
 
+def test_what_is_left_without_code_and_undecided_is_named():
+    def read(name):
+        return {"base": {"manifest": {}}, "off": {"manifest": {"installable": False}}}.get(name)
+
+    entries = [{"module": "kept_one", "source": "12.0", "target": "18.0", "decision": "kept"},
+               {"module": "other_pair", "source": "12.0", "target": "17.0", "decision": "kept"}]
+    result = carry.plan(entries, "12.0", "18.0", read, {"base", "off", "kept_one", "other_pair", "importer"})
+    named = [p["module"] for p in result["problems"] if p["code"] == "undecided"]
+    assert named == ["importer", "off", "other_pair"]
+    assert not carry.blocked(result) and not carry.has_work(result)
+    # Without a database there is nothing to say it of.
+    assert carry.plan(entries, "12.0", "18.0", read)["problems"] == []
+
+
 def test_redo_modules_and_the_resume():
     sh = _driver()
     assert 'MODULES_CK=18.0-modules' in sh
     assert '--redo-modules) REDO_MODULES=1 ;;' in sh
-    redo = sh.index('if [ "$REDO_MODULES" = 1 ]; then\n    # The working database')
+    redo = sh.index('if [ "$REDO_MODULES" = 1 ]; then\n    # The stage restores')
     # Only once the checkpoints are known to be this dump's.
     assert sh.index("came from another source dump") < redo
     assert redo < sh.index('if [ "$gap" = 0 ] && have_ck "$MODULES_CK"; then')
