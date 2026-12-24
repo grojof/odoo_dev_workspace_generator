@@ -2591,9 +2591,10 @@ def render_seed_demo_sh(env: MigrationEnv, modules: list[str]) -> str:
         # The same connection every other command here uses. Without -h/-U this
         # connects as the OS user over the default socket, fails with "role does
         # not exist", and the pipeline quietly yields nothing — so the check
-        # never found an existing database on a real host.
+        # never found an existing database on a real host. Not `grep -q`: it stops
+        # reading at the match, and pipefail then takes the broken pipe for "no".
         f'if psql -X -w -h {q(env.db_host)} -p {int(env.db_port)} -U {q(env.db_user)} '
-        '-lqt | cut -d\\| -f1 | grep -qw "$DB"; then',
+        '-lqt | cut -d\\| -f1 | grep -w "$DB" >/dev/null; then',
         '  die "database $DB exists — drop it to seed again"',
         "fi",
         'echo "[init] creating $DB"',
