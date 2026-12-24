@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- **Closing a WSL distribution with the outbound firewall no longer cuts the others off.** WSL distributions share
+  one network and are closed without a clean stop, so OpenSnitch's hooks stayed behind with nobody reading them
+  and blocked every connection, `127.0.0.1` included. On WSL `FwOptions.QueueBypass` is now `true`; other hosts
+  still fail closed. Apply the firewall again on each distribution that has it: `provision check` says which.
+- The documentation said OpenSnitch only sees its own distribution. It filters every one that is running.
+
 ## [0.3.1] - 2026-10-09
 
 ### Changed

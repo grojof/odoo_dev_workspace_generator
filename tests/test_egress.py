@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from odoo_dwg import egress, planners, templates
+from odoo_dwg import egress, planners, system, templates
 from odoo_dwg.models import DB_NAME_RE, MigrationEnv, WorkspaceConfig
 from odoo_dwg.provisioning import ProvisionFacts, provision_rows
 
@@ -100,6 +100,24 @@ def test_hardening_script_applies_settings_and_keeps_other_keys(tmp_path):
     assert result["Server"]["Loggers"] == [{"Name": "syslog", "Format": "rfc5424"}]
     # And the package defaults are exactly the deviations the check reports.
     assert len(egress.config_deviations(shipped)) == 6  # InterceptUnknown is absent here
+
+
+def test_the_queue_fails_open_only_on_wsl(monkeypatch):
+    """A closed WSL distribution leaves its hooks in the network the others share."""
+    assert egress.hardened_settings()["FwOptions.QueueBypass"] is False
+    on_wsl = egress.hardened_settings(wsl=True)
+    assert on_wsl == egress.HARDENED_SETTINGS | {"FwOptions.QueueBypass": True}
+    for wsl, written in ((False, '"FwOptions.QueueBypass": false'),
+                         (True, '"FwOptions.QueueBypass": true')):
+        assert any(written in c.command for c in planners.plan_opensnitch(RESOLVERS, wsl=wsl))
+    # The check asks each host for its own value: neither passes for the other.
+    config = {"FwOptions": {"QueueBypass": True}}
+    assert "FwOptions.QueueBypass: True" in egress.config_deviations(config)
+    assert "FwOptions.QueueBypass: True" not in egress.config_deviations(config, wsl=True)
+    for release, expected in (("6.6.87.2-microsoft-standard-WSL2\n", True),
+                              ("6.8.0-51-generic\n", False), (None, False)):
+        monkeypatch.setattr(system, "read_text", lambda path, text=release: text)
+        assert system.is_wsl() is expected
 
 
 # --- plans --------------------------------------------------------------------

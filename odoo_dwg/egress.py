@@ -75,6 +75,7 @@ HARDENED_SETTINGS: dict[str, object] = {
     "Internal.FlushConnsOnStart": False,
     # "true" lets packets through when the daemon is not reading the queue: fail
     # open. "false" fails closed; a clean `systemctl stop` still restores traffic.
+    # WSL needs "true": see ``hardened_settings``.
     "FwOptions.QueueBypass": False,
     "LogLevel": 2,
     # Every connection decision to the system journal, with or without the UI:
@@ -195,10 +196,20 @@ def parse_resolvers(resolv_conf: str) -> list[str]:
     return found
 
 
-def hardening_script() -> str:
-    """A python3 snippet that applies ``HARDENED_SETTINGS`` to the shipped config
+def hardened_settings(wsl: bool = False) -> dict[str, object]:
+    """``HARDENED_SETTINGS`` for this host.
+
+    WSL distributions share one network, and closing one kills its services without
+    a clean stop: the daemon's hooks stay loaded with nobody reading the queue. Failing
+    closed would then cut every other distribution off, loopback included, until WSL
+    restarts. So on WSL the queue fails open."""
+    return HARDENED_SETTINGS | ({"FwOptions.QueueBypass": True} if wsl else {})
+
+
+def hardening_script(wsl: bool = False) -> str:
+    """A python3 snippet that applies ``hardened_settings`` to the shipped config
     in place, keeping every other key. Run as root by the plan."""
-    settings = json.dumps(HARDENED_SETTINGS)
+    settings = json.dumps(hardened_settings(wsl))
     return (
         "import json\n"
         f"path = {OPENSNITCH_CONFIG!r}\n"
@@ -217,10 +228,10 @@ def hardening_script() -> str:
     )
 
 
-def config_deviations(config: dict) -> list[str]:
+def config_deviations(config: dict, wsl: bool = False) -> list[str]:
     """Hardened keys whose value differs in ``config`` (as ``key: actual``)."""
     deviations = []
-    for dotted, wanted in HARDENED_SETTINGS.items():
+    for dotted, wanted in hardened_settings(wsl).items():
         node: object = config
         for part in dotted.split("."):
             node = node.get(part) if isinstance(node, dict) else None

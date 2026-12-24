@@ -697,7 +697,8 @@ _POLICY_RC = "/usr/sbin/policy-rc.d"
 _POLICY_MARK = "odoo_dwg: keep opensnitch stopped until it is configured"
 
 
-def plan_opensnitch(resolvers: list[str], installed_version: str | None = None) -> list[Command]:
+def plan_opensnitch(resolvers: list[str], installed_version: str | None = None,
+                    wsl: bool = False) -> list[Command]:
     """Install OpenSnitch from its pinned upstream packages, harden its config and
     write the owned baseline rules, then (re)start it.
 
@@ -742,7 +743,7 @@ def plan_opensnitch(resolvers: list[str], installed_version: str | None = None) 
     commands.append(
         Command(
             tf("Harden {}", egress.OPENSNITCH_CONFIG),
-            f"python3 - <<'PYEOF'\n{egress.hardening_script()}PYEOF",
+            f"python3 - <<'PYEOF'\n{egress.hardening_script(wsl)}PYEOF",
         )
     )
     commands.append(
