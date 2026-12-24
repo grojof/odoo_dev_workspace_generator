@@ -15,6 +15,13 @@ All notable changes to this project are documented here. The format is based on
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed
+- **A neutralised copy can no longer charge a card.** Payment providers were disabled but kept their keys, and a
+  point of sale with a Stripe terminal charged with them. In 12.0, so did the website with Stripe. The other card
+  terminals and cash machines were not touched either. Now the keys are replaced and the terminals go to test mode;
+  restoring gives them back, also after a migration. **Neutralise again the copies you have open, and generate again
+  the environments of migrations under way.**
+- **The read-only role no longer reads what a neutralisation recorded**, with passwords and keys, in a reference made
+  from a neutralised copy. **Run *Create the read-only role* again.**
 - **Neutralising a 20.0 copy turns off its payment providers.** 20.0 changed the column that says a provider is live;
   the copy was called clean with Stripe or Redsys charging. A database newer than 20.0 is no longer called clean.
   **If you neutralised a copy of 20.0, neutralise it again.**

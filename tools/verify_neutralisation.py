@@ -79,11 +79,12 @@ SCHEMAS: dict[str, str] = {
                                        environment varchar, website_published boolean);
         CREATE TABLE res_users (id serial PRIMARY KEY, login varchar,
                                 google_calendar_rtoken varchar, google_calendar_token varchar);
+        ALTER TABLE payment_acquirer ADD stripe_secret_key varchar;
         INSERT INTO queue_job (name, state) VALUES ('send invoice', 'pending'),
                                                    ('old', 'done');
         INSERT INTO res_company (name, sii_enabled, sii_test) VALUES ('ACME', true, false);
-        INSERT INTO payment_acquirer (provider, environment) VALUES ('stripe', 'prod'),
-                                                                    ('transfer', 'test');
+        INSERT INTO payment_acquirer (provider, environment, stripe_secret_key) VALUES
+          ('stripe', 'prod', 'sk_live_1'), ('transfer', 'test', NULL);
         INSERT INTO res_users (login, google_calendar_rtoken, google_calendar_token) VALUES
           ('admin', 'r-tok', 'tok'), ('demo', NULL, NULL);
     """,
@@ -197,15 +198,26 @@ SCHEMAS: dict[str, str] = {
 
 SCHEMAS["20.0-era"] = COMMON + """
         INSERT INTO ir_module_module (name, latest_version) VALUES ('base', '20.0.1.3');
-        CREATE TABLE payment_provider (id serial PRIMARY KEY, code varchar, is_live boolean);
-        INSERT INTO payment_provider (code, is_live) VALUES ('redsys', true), ('demo', false);
+        CREATE TABLE payment_provider (id serial PRIMARY KEY, code varchar, is_live boolean,
+                                       redsys_secret_key varchar, stripe_secret_key varchar);
+        INSERT INTO payment_provider (code, is_live, redsys_secret_key, stripe_secret_key) VALUES
+          ('redsys', true, 'rk', NULL), ('stripe', false, NULL, 'sk_live_1'), ('demo', false, '', NULL);
+        CREATE TABLE pos_payment_method (id serial PRIMARY KEY, name jsonb, adyen_api_key varchar,
+                                         adyen_test_mode boolean, worldline_api_key varchar,
+                                         worldline_test_mode boolean, cashdro_ip varchar);
+        INSERT INTO pos_payment_method (name, adyen_api_key, adyen_test_mode, worldline_api_key, cashdro_ip) VALUES
+          ('{"en_US": "Card"}', 'ak', false, NULL, NULL), ('{"en_US": "Cash"}', NULL, NULL, NULL, '192.0.2.7'),
+          ('{"en_US": "Bank"}', NULL, NULL, 'wk', NULL), ('{"en_US": "Customer account"}', NULL, NULL, NULL, NULL);
+        CREATE TABLE res_company (id serial PRIMARY KEY, name varchar, gelato_api_key varchar,
+                                  gelato_webhook_secret varchar);
+        INSERT INTO res_company (name, gelato_api_key) VALUES ('ACME', 'gk'), ('Off', NULL);
 """
 # After Odoo Online's intermediate version, and after a version nobody has read yet.
 UNREAD = ("saas~20.2.1.3", "21.0.1.3")
 
 #: Per era, the rules its fixture arms: each must be seen, and then be quiet.
 EXPECTED: dict[str, set[str]] = {
-    "12.0-era": {"sii-oca", "google-calendar-users", "queued-jobs"},
+    "12.0-era": {"payment-acquirer-credentials", "sii-oca", "google-calendar-users", "queued-jobs"},
     "14.0-era": {"spain-edi-odoo", "ticketbai-oca", "verifactu-oca", "edi-proxy-demo",
                  "google-calendar-users", "microsoft-calendar-users", "queued-mail-server"},
     "16.0-era": {"spain-edi-odoo", "edi-proxy-demo", "microsoft-calendar-users",
@@ -216,11 +228,18 @@ EXPECTED: dict[str, set[str]] = {
                  "my-edi-mode", "edi-proxy", "edi-proxy-my-gr", "cloud-storage",
                  "certificate-password", "certificate-key-password", "sms-twilio", "push-devices",
                  "iap"},
-    "20.0-era": {"payment-provider-live"},
+    "20.0-era": {"payment-provider-live", "payment-credentials", "pos-terminals", "gelato"},
 }
 
 #: After neutralising, per era, a query and the value it must return.
 AFTER: dict[str, list[tuple[str, str]]] = {
+    "20.0-era": [
+        ("SELECT string_agg(concat_ws('/', code, redsys_secret_key, stripe_secret_key), ',' ORDER BY id) "
+         "FROM payment_provider", "redsys/dummy,stripe/dummy,demo/"),
+        # Only the methods with a terminal change.
+        ("SELECT string_agg(concat_ws('/', adyen_test_mode, worldline_test_mode, cashdro_ip), ',' ORDER BY id) "
+         "FROM pos_payment_method", "t,0.0.0.0,t,"),
+    ],
     "14.0-era": [
         ("SELECT value FROM ir_config_parameter WHERE key = 'account_edi_proxy_client.demo'",
          "true"),
@@ -390,6 +409,22 @@ def main() -> int:
                                     "FROM website", "shops")
             check("a website's domain comes back as the migrated version writes it", domains ==
                   "https://shop.client.example http://b.example - https://d.example", domains)
+
+            # 16.0 renames the table of the payment providers and keeps its rows: their keys come back, also
+            # when a run after it recorded one again.
+            cluster.sql("CREATE DATABASE renamed")
+            for part in (SCHEMAS["12.0-era"], neutralise.apply_sql(),
+                         "ALTER TABLE payment_acquirer RENAME TO payment_provider; ALTER TABLE payment_provider "
+                         "RENAME provider TO code; UPDATE payment_provider SET stripe_secret_key = 'sk_other' "
+                         "WHERE id = 1", neutralise.apply_sql()):
+                if (setup := cluster.sql(part, "renamed")).returncode != 0:
+                    raise SystemExit(f"fixture failed: {setup.stderr.strip()}")
+            key = "SELECT stripe_secret_key FROM payment_provider WHERE id = 1"
+            hidden = cluster.value(key, "renamed")
+            restored = cluster.sql(neutralise.restore_sql(), "renamed")
+            check("a payment key is given back after 16.0 renames its table", hidden == "dummy"
+                  and restored.returncode == 0 and "not put back" not in restored.stderr
+                  and cluster.value(key, "renamed") == "sk_live_1", restored.stderr.strip())
 
             # A migration drops a column, a table and a row the record names.
             cluster.sql("CREATE DATABASE moved")

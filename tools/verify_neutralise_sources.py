@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -32,7 +33,12 @@ from odoo_dwg import neutralise  # noqa: E402
 
 REPOS = Path.home() / "odoo-migrations" / ".repos"
 OFFICIAL = ("16.0", "17.0", "18.0", "19.0", "20.0")
-_ODOO_CITE = re.compile(r"odoo (\d+\.0)(?:-(\d+\.0))? ([\w/.]+)")
+_ODOO_CITE = re.compile(r"odoo (\d+\.0)(?:-(\d+\.0))? ([\w/.*]+)")
+#: Columns the official files write that are not a credential to replace: dates, choices and marks.
+NOT_CREDENTIALS = {
+    "asiapay_currency_id", "asiapay_secure_hash_function", "paypal_access_token_expiry", "paypal_email_confirmed",
+    "paypal_is_oauth_onboarded", "paypal_payments_receivable", "razorpay_access_token_expiry",
+}
 _OCA_CITE = re.compile(r"OCA/([\w-]+)")
 
 
@@ -59,6 +65,29 @@ def _oca(repo: str, branch: str, path: str) -> str | None:
     return shown.stdout if shown.returncode == 0 else None
 
 
+def _module_columns(problems: list[str]) -> None:
+    """Both ways: every column of ours is in a cited file, and every one an official file writes is ours."""
+    for rule in neutralise.MODULE_COLUMNS:
+        ours, texts = {c for c, _, _ in rule.sets}, []
+        for match in _ODOO_CITE.finditer(rule.source):
+            for version in _versions(match.group(1), match.group(2)):
+                texts += [(version, f) for f in _odoo_tree(version).glob(match.group(3))]
+        if not texts:
+            print(f"   {rule.id:<30} no local copy")
+            continue
+        read = {f: f.read_text(errors="ignore") for _, f in texts}
+        official = {c for f, text in read.items() if f.name == "neutralize.sql"
+                    for c in re.findall(r"\b(\w+)\s*=", re.sub(r"--.*", "", text).split("WHERE")[0])}
+        unnamed = sorted(c for c in ours if not any(re.search(rf"\b{c}\b", text) for text in read.values()))
+        left = sorted(official - ours - NOT_CREDENTIALS)
+        if "OCA/" in rule.source:
+            unnamed = [c for c in unnamed if not c.startswith("redsys_")]  # read by hand, there is no local tree
+        print(f"   {rule.id:<30} {len(read)} file(s) of {sorted({v for v, _ in texts})}: "
+              + (f"NOT NAMED {unnamed} NOT COVERED {left}" if unnamed or left else "ok"))
+        problems += [f"{rule.id}: no cited file names {c}" for c in unnamed]
+        problems += [f"{rule.id}: Odoo's own neutralisation writes {c}, and the rule does not" for c in left]
+
+
 def main() -> int:
     problems: list[str] = []
     print("== Odoo's own neutralize.sql files, and what covers them")
@@ -72,6 +101,8 @@ def main() -> int:
             official.setdefault(str(file.relative_to(tree).parent.parent), []).append(version)
     for module, versions in sorted(official.items()):
         citing = [r.id for r in neutralise.CATALOGUE if f"{module}/data/neutralize.sql" in r.source]
+        citing += [m.id for m in neutralise.MODULE_COLUMNS for cite in _ODOO_CITE.finditer(m.source)
+                   if fnmatch(f"{module}/data/neutralize.sql", cite.group(3))]
         print(f"   {module:<45} {versions[0]}-{versions[-1]:<5} "
               f"{', '.join(citing) if citing else 'not covered'}")
 
@@ -121,6 +152,7 @@ def main() -> int:
         if params and unnamed and not rule.source.startswith("odoo_dwg"):
             print(f"   {rule.id:<30} keys no cited file names: {unnamed}")
             problems.append(f"{rule.id}: no cited file names {unnamed}")
+    _module_columns(problems)
     if problems:
         print("\n".join(["", "FAILED:", *problems]))
         return 1

@@ -68,7 +68,7 @@ The system SHALL offer an action that creates a role on the reference database w
 - its transactions are read-only by default;
 - it cannot create temporary tables;
 - it cannot read a declared catalogue of secret columns: user passwords, PINs, API and two-factor keys, mail and
-  fetchmail passwords, payment provider keys and saved cards, gift card codes, API and IAP tokens, webhook
+  fetchmail passwords, payment provider keys and saved cards, what a neutralisation recorded, gift card codes, API and IAP tokens, webhook
   addresses, tax certificate keys and passwords, portal access tokens, `ir_config_parameter.value`, and
   attachment contents;
 - it cannot read a view, materialized or not, that reads one of those columns, by name, as part of a whole row, or
