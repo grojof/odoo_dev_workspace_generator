@@ -9,9 +9,8 @@ updated: 2026-12-25
 
 # Workspace layout
 
-`odoo_dwg` generates two things under the base directory (`~/odoo-workspaces`; fixed, not a profile field — symlink it to put the storage
-elsewhere, which matters: clones and venvs run to several GB per version): a **shared,
-read-only repo cache** reused across workspaces, and one **per-client workspace** tree.
+`odoo_dwg` keeps two things in `~/odoo-workspaces`: one directory **per client**, and the clones of Odoo and OCA, which all
+clients **share**. Each version takes several GB. To keep them on another disk, make `~/odoo-workspaces` a symbolic link.
 
 ```
 ~/odoo-workspaces/
@@ -47,6 +46,35 @@ read-only repo cache** reused across workspaces, and one **per-client workspace*
   18.0 and `0` from 19.0 on (see below), `dev_mode = qweb,xml` (never `reload`, which would re-execute the process and detach the
   debugger), `admin_passwd = admin` (Odoo's database-manager password — a development default; change it
   before exposing the instance anywhere), and SMTP pointed at the local mail capture.
+
+## Start Odoo
+
+The workspace's own `README.md` has these commands with its names and ports:
+
+```bash
+cd ~/odoo-workspaces/<name>
+createdb -h 127.0.0.1 -p <db_port> -U odoo <database>
+bash scripts/run-odoo18.sh -d <database> -i base   # the first time: installs Odoo in the empty database
+bash scripts/run-odoo18.sh -d <database>           # afterwards
+```
+
+In VS Code, **F5** starts it under the debugger. The workspace is set up for the official Odoo extension
+([editor](editor.md)).
+
+## Official Odoo or OCB
+
+[OCB](https://github.com/OCA/OCB) (Odoo Community Backports) is OCA's branch of each Odoo version, with fixes that
+official Odoo does not have. Work on the one your client runs in production.
+
+A new workspace asks for it, and **Manage → Change between Odoo and OCB** changes it later, for all the workspace's
+versions. Afterwards:
+
+- stop the instances you had running;
+- in each database you keep, update every module once (`-u all`): views and data are only read again when a module is
+  updated.
+
+A new database on OCB has fewer modules than on official Odoo, because OCB
+[does not install some by itself](../migration/environment.md#official-odoo-or-ocb).
 
 ## The client's repositories
 
@@ -101,6 +129,9 @@ open. It asks for the backup and for a name, and it knows these formats by their
 | `.dump` | `pg_dump -Fc` |
 | `.sql`, `.sql.gz` | `pg_dump` in plain format |
 
+The workspace must have the Odoo version of the backup. The copies of Odoo Online's
+intermediate versions (`saas~…`) cannot be opened here: a workspace only has whole ones.
+
 If the filestore does not come in the backup, it asks for its archive (`.zip`, `.tar`, `.tar.gz`). Without it
 the copy has no attachments or images.
 
@@ -125,7 +156,7 @@ after August 2025; with an older one it stops and says so.
 - **Manage → Remove an OCA repository** takes it out of the workspace and says which of the client's modules then
   lack something. Uninstall its modules first in the databases you open here.
 - **Manage → Delete a database and its files** deletes a copy with its attachments, once you type its name. The list has
-  every database of the PostgreSQL role, those of other workspaces and migrations included. It refuses one in use,
+  every database of the PostgreSQL role, those of other workspaces and migrations included. It refuses one in use or not of Odoo,
   and warns if it was never neutralised, because it may not be a copy.
 - **Manage → Delete this workspace** deletes its virtualenvs, its generated files and the clones of the client's
   repositories. Databases and shared clones stay.
@@ -133,47 +164,47 @@ after August 2025; with an older one it stops and says so.
 A workspace is not deleted while something is only there. The tool names it:
 
 - changes without a commit, commits that were not pushed, in any branch, or changes kept with `git stash`;
-- files that git ignores, except what Python compiles;
+- files that git ignores, except `node_modules` and what Python and its tools keep to go faster;
 - modules and files of `addons-custom` in no repository.
 
 Files that the tool did not make, such as your notes, stay where they are.
+
+## Updating an existing workspace
+
+When the tool generates better files than it did when a workspace was created (new debug configurations, a
+fuller README), run **Manage → Refresh generated files**. It rewrites only the generated files whose content
+changed, keeping each previous version as `<file>.bak-<date>`, so hand edits are never lost; copy back what you still
+want. Each venv's interpreter is read from its `pyvenv.cfg`, so a version built on `uv` stays on `uv`. Addons,
+venvs, clones and databases are not touched. Each refresh keeps its own dated backups; delete them once you
+have what you need.
 
 ## Scheduled jobs from 19.0 on
 
 Up to 18.0, a server started like this runs the scheduled jobs of the databases it
 has open. From 19.0 on it runs those of **every** database its PostgreSQL role owns
 ([`cron_database_list`](https://github.com/odoo/odoo/blob/19.0/odoo/service/server.py)), including copies of other
-clients that nobody opened, so they are off. To test one, use *Run Manually* in *Settings > Technical > Scheduled
+clients that nobody opened, so they are off. **In a 19.0 workspace made before version 0.4.0, run *Refresh generated files***:
+until then they are on. To test one, use *Run Manually* in *Settings > Technical > Scheduled
 Actions* (developer mode), or start the server for one database: `bash scripts/run-odoo19.sh -d <database> --max-cron-threads=1`.
 
-## Sources
+## Shared clones are shallow
 
-The clone command, `addons_path`, and `odoo.conf` keys follow the official Odoo documentation:
-
-- Source install: <https://www.odoo.com/documentation/18.0/administration/on_premise/source.html>
-- CLI / `odoo.conf` reference: <https://www.odoo.com/documentation/18.0/developer/reference/cli.html>
-
-## End-to-end validation (WSL Ubuntu 24.04 only)
-
-Generating the files is verified by unit tests on any OS. Actually **building and launching** a workspace is
-intrinsically Linux and is validated by hand on WSL Ubuntu 24.04:
+The Odoo and OCA clones in `<base>/.repos` are made with `--depth 1`: a development workspace never reads the
+branch history, and it is most of a clone's size (an Odoo branch is about 5 GB with history, about 1 GB without).
+**Refresh shared repos** keeps working on them. If you need `git log` or `git blame` on the Odoo source, fetch
+the history once:
 
 ```bash
-# On the Linux host, after generating the workspace (its venvs are already built):
-cd ~/odoo-workspaces/<name>
-createdb -h 127.0.0.1 -p <db_port> -U odoo <name>  # the role provision apply creates; -h/-U are required,
-                                                   # since the trust is on loopback TCP, not the Unix socket
-bash scripts/run-odoo18.sh -d <name> -i base       # first start: installs base in the empty database
-bash scripts/run-odoo18.sh -d <name>               # every later start; serves on its port
+git -C ~/odoo-workspaces/.repos/odoo-18.0 fetch --unshallow
 ```
 
-This step is host-dependent and is **not** run in CI; it is the manual acceptance check for the change.
+Clones made before shallow cloning became the default are left as they are.
 
-### What each version's venv uses
+## What each version's virtualenv uses
 
 On Ubuntu 24.04 (host `python3` 3.12), with the interpreter the tool picks by default. The generation plan and
 `setup_venv.sh` apply the same rules. Every row was built and started by
-[`tools/verify_workspace_versions.py`](#re-verifying-every-version).
+[`tools/verify_workspace_versions.py`](../project/maintenance.md#every-odoo-version-built-and-started).
 - `base` installed with no errors.
 - Each debug configuration in the generated `launch.json` worked: the shell answered an ORM query, a module's
   tests ran and passed, and the upgrade configuration served the login form.
@@ -185,9 +216,10 @@ On Ubuntu 24.04 (host `python3` 3.12), with the interpreter the tool picks by de
 | 14.0 | 3.8 (`uv`) | `<81` | 75.3.4 | — |
 | 15.0 | 3.12 (host) | `<81` | 80.10.2 | — |
 | 16.0 | 3.12 (host) | `<81` | 80.10.2 | — |
-| 17.0 | 3.12 (host) | unpinned | 84.0.0 | — |
-| 18.0 | 3.12 (host) | unpinned | 84.0.0 | — |
-| 19.0 | 3.12 (host) | unpinned | 84.0.0 | — |
+| 17.0 | 3.12 (host) | unpinned | 84.2.1 | — |
+| 18.0 | 3.12 (host) | unpinned | 84.2.1 | — |
+| 19.0 | 3.12 (host) | unpinned | 84.2.1 | — |
+| 20.0 | 3.12 (host) | unpinned | 84.2.1 | — |
 
 Why each rule exists:
 
@@ -209,89 +241,9 @@ A venv built before this rule (Odoo ≤ 16 on Python 3.12 got setuptools 81+) fa
 `ModuleNotFoundError: No module named 'pkg_resources'`; fix it with
 `.venv/odoo<major>/bin/pip install 'setuptools<81'`, or rebuild the venv.
 
-### Updating an existing workspace
+## Sources
 
-When the tool generates better files than it did when a workspace was created (new debug configurations, a
-fuller README), run **Manage → Refresh generated files**. It rewrites only the generated files whose content
-changed, keeping each previous version as `<file>.bak-<date>`, so hand edits are never lost; copy back what you still
-want. Each venv's interpreter is read from its `pyvenv.cfg`, so a version built on `uv` stays on `uv`. Addons,
-venvs, clones and databases are not touched. Each refresh keeps its own dated backups; delete them once you
-have what you need.
+The clone command, `addons_path`, and `odoo.conf` keys follow the official Odoo documentation:
 
-### Re-verifying every version
-
-Unit tests prove the plan; only a real host proves that each venv builds and Odoo starts. The pins above were
-found that way: an Odoo 15 venv failing on F5, then a build of every version from 12 to 19. To repeat it and
-refresh the table above:
-
-```bash
-python tools/verify_workspace_versions.py              # every supported version
-python tools/verify_workspace_versions.py 12.0 15.0    # only these
-python tools/verify_workspace_versions.py --keep       # keep the workspace to inspect a failure
-python tools/verify_workspace_versions.py --yes        # apply without the interactive confirmation
-```
-
-It generates a throwaway workspace `verifyall` through the tool's own plan, with each version on the
-interpreter the tool picks by default. It previews the plan and applies it only after you type `yes`. For each
-version it reports the venv's Python and setuptools and installs `base` and `barcodes`, with demo data, into a new database
-`verifyall_<major>`. It then runs the generated debug configurations from `.vscode/launch.json` with their
-prompts answered:
-- **shell:** an ORM query piped in must come back.
-- **test module:** `barcodes`' tests must run without failures.
-- **upgrade modules:** the server must serve the `/web/login` form.
-
-Afterwards it removes the workspace, its databases and
-filestores, and only the shared clones it had to create. It needs network, PostgreSQL with the development role
-(`provision apply`) and `uv`, and takes about 15 minutes when nothing is cached.
-
-**When to run it:** after a setuptools or pip major release; when `uv` changes the Python builds it provides;
-when a new Odoo version or a new host Python enters the [support matrix](../reference/support-matrix.md); and before a
-release.
-
-**When a version fails**, rerun only that version with `--keep` and read the failing step in the output.
-- **The build fails:** it is almost always one pinned requirement that no longer builds.
-- **The start fails:** it is almost always a removed API such as `pkg_resources`.
-
-Fix it the way the existing cases were fixed, in one place in `models.py`, so the plan and `setup_venv.sh`
-agree:
-- a setuptools bound in `setuptools_requirement`;
-- a substitute in `REQUIREMENT_SUBSTITUTES`, but only for a project that its maintainers deprecated in favour
-  of a named successor;
-- an interpreter default in `resolve_interpreter`.
-
-Record the evidence in the change's `design.md`.
-
-## Editor
-
-The workspace is set up for the **official** Odoo extension (`Odoo.odoo`) and its language server: an
-`odools.toml` with one profile per version (switch it from the status bar), Pylance turned off so Python is
-analysed once, and no `jsconfig.json`. What is emitted, what is deliberately not, and how to keep up with the
-extension's releases: [editor integration](editor.md).
-
-## Official Odoo or OCB
-
-[OCB](https://github.com/OCA/OCB) (Odoo Community Backports) is OCA's branch of each Odoo version, with fixes that
-official Odoo does not have. Work on the one your client runs in production.
-
-A new workspace asks for it, and **Manage → Change between Odoo and OCB** changes it later, for all the workspace's
-versions. Afterwards:
-
-- stop the instances you had running;
-- in each database you keep, update every module once (`-u all`): views and data are only read again when a module is
-  updated.
-
-A new database on OCB has fewer modules than on official Odoo, because OCB
-[does not install some by itself](../migration/environment.md#what-is-generated).
-
-## Shared clones are shallow
-
-The Odoo and OCA clones in `<base>/.repos` are made with `--depth 1`: a development workspace never reads the
-branch history, and it is most of a clone's size (an Odoo branch is about 5 GB with history, about 1 GB without).
-**Refresh shared repos** keeps working on them. If you need `git log` or `git blame` on the Odoo source, fetch
-the history once:
-
-```bash
-git -C ~/odoo-workspaces/.repos/odoo-18.0 fetch --unshallow
-```
-
-Clones made before shallow cloning became the default are left as they are.
+- Source install: <https://www.odoo.com/documentation/18.0/administration/on_premise/source.html>
+- CLI / `odoo.conf` reference: <https://www.odoo.com/documentation/18.0/developer/reference/cli.html>

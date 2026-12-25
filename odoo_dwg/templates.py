@@ -275,7 +275,7 @@ def render_vscode_settings(cfg: WorkspaceConfig) -> str:
 
 
 # The official Odoo extension and the language server it runs (odoo/odoo-vscode,
-# odoo/odoo-ls). See docs/workspace/editor.md for the update procedure.
+# odoo/odoo-ls). See docs/project/maintenance.md for the update procedure.
 ODOO_EXTENSION_ID = "Odoo.odoo"
 
 # The OdooLS release this configuration was last reviewed against. Bump it in

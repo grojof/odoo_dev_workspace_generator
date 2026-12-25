@@ -17,10 +17,11 @@ project status — look that up in the files below.
 | What the tool does, user-facing map | [`README.md`](README.md) |
 | Commands, menus, confirmation phrases | [`docs/reference/commands.md`](docs/reference/commands.md) |
 | What is supported (hosts, Python, PostgreSQL) | [`docs/reference/support-matrix.md`](docs/reference/support-matrix.md) — declared in `models.py`, re-verified by `tools/verify_support_matrix.py` |
-| Editor integration (official Odoo extension) and its update procedure | [`docs/workspace/editor.md`](docs/workspace/editor.md) — re-verified by `tools/verify_odools_config.py` |
+| Editor integration (official Odoo extension) | [`docs/workspace/editor.md`](docs/workspace/editor.md) — re-verified by `tools/verify_odools_config.py` |
 | Workspace profile / layout, per-version venv rules | [`docs/workspace/configuration.md`](docs/workspace/configuration.md), [`docs/workspace/layout.md`](docs/workspace/layout.md) — re-verified by `tools/verify_workspace_versions.py` |
-| Outbound firewall + mail capture, and their update procedure | [`docs/host/egress-control.md`](docs/host/egress-control.md) — pins in `odoo_dwg/egress.py`, re-verified by `tools/verify_egress_pins.py` |
+| Outbound firewall + mail capture | [`docs/host/egress-control.md`](docs/host/egress-control.md) — pins in `odoo_dwg/egress.py`, re-verified by `tools/verify_egress_pins.py` |
 | Provisioning / migration guides | [`docs/host/provisioning.md`](docs/host/provisioning.md), [`docs/migration/README.md`](docs/migration/README.md) — the generated driver is re-verified by `tools/verify_migration_driver.py` |
+| What may change outside this repository, and what to do then | [`docs/project/maintenance.md`](docs/project/maintenance.md) |
 | Contribution rules, checks, commits | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | User-facing change log & version | [`CHANGELOG.md`](CHANGELOG.md) (`[Unreleased]`), `__version__` in [`odoo_dwg/__init__.py`](odoo_dwg/__init__.py) (read by `pyproject.toml`) |
 

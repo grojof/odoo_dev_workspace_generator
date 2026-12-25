@@ -1,64 +1,215 @@
 ---
 type: how-to
 title: "Taking in a client copy"
-description: "Restore a client's dump, add-ons and configuration, and audit what they hold before the chain."
+description: "Restore a client's backup, add-ons and configuration, and audit what they hold before the chain."
 tags: [migration, intake, client-copy]
 audience: [developer]
-updated: 2026-09-25
+updated: 2026-12-25
 ---
 
 # Taking in a client copy
 
-A client hands over three things: a backup of the database (Odoo's zip, `pg_dump -Fc` or plain SQL), an archive of the
-add-ons their server loads, and its `odoo.conf`. The zip has the filestore inside; with the others it comes in an archive
-of its own. **Menu → Migration → Take in a client copy** works
-through them in steps. Each step is previewed and confirmed. Each writes what it found into the
-environment's `intake.json`, its data tables into `findings/data/intake-*.tsv`, and its findings into the
-[findings ledger](checks-findings.md#recording-what-the-migration-finds). Findings are recorded as `internal`: the
-client-facing text is yours to write.
+Ask the client for:
 
-| Step | What it does | What it guards against |
-|---|---|---|
-| Restore the client's dump | Into a new **reference** database, `--no-owner --no-acl`, errors kept in `findings/data/intake-restore.stderr`. Tables and views restored are counted against the dump's table of contents. From a zip or plain SQL it also writes `<reference>.dump`, which is what `run_migration.sh` takes, and from a zip it puts the filestore in place. | An existing database is refused. Every `pg_restore` error is classified against a list of known, data-safe classes, each with its reason and source. The first is an aggregate on `array_cat(anyarray)`, which [PostgreSQL 14 changed](https://www.postgresql.org/docs/release/14.0/). An error of no known class is a high-severity finding. A restore that does not reach the end (stopped, or a cut dump) fails and removes the database, which would have every table and no rows. |
-| Create the read-only role | `SELECT` only (on sequences too: a wizard leaves no rows, so its id sequence is the only trace it was used; `nextval` is still refused), read-only by default, no `TEMP`, and no access to secret columns: passwords, PINs, tokens, keys, saved cards, gift card codes, `ir_config_parameter.value`, attachment contents. Tables holding one are granted column by column, and a view that reads one is not granted. **It does not hide** what someone typed in a free text: a password in a note, or a key in a server action's code. | Column existence is read from `pg_attribute`: `information_schema` hides columns by privilege. The random password is generated in the command, handed to PostgreSQL on standard input and written only to `~/.pgpass` (mode 600), never shown. |
-| Unpack the client's add-ons archive | Into `client-src/`, then made read-only. | An existing directory is refused. |
-| Classify the add-ons archive | Maps the client's `addons_path` onto the archive and finds the core. Per repository it records the remote, commit, commits ahead of and behind upstream, and uncommitted files. Per installed module it records where it loads from, and whether it is OCA's: by the repository, or by the `website` of its manifest when it was copied elsewhere. Compare the copied ones with OCA's: they may have changes. | Both manifest names count (`__openerp__.py` too), and the first directory in the client's order wins. Everything is read from the delivered `.git` only, and the client's remotes are never contacted. Programs that `.git` names (filters, hooks, monitors) are never run. Credentials in a remote URL are removed before anything is recorded. |
-| Identify the client's core | Official Odoo or OCA/OCB, and the exact commit. It samples trees of both histories, refines between the best sample's neighbours, and looks up the files that still differ in both histories, merge commits included. A file found in neither is a **local patch**. A core installed from one of Odoo's packages (`.deb`, nightly) is recognised, and from 16.0 on the package itself says its commit. | Histories are blobless clones in `.repos/history/` (trees, no file contents), because shallow build clones have no history. Files only the client has, like a stray `.xml_backup`, are reported apart. Odoo's own code (`odoo/models.py` and the rest) is compared too: if the archive holds only add-ons, the finding says that a change there cannot be seen. A package also carries the themes of `odoo/design-themes`: the installed ones are named, because the source built from the repository lacks them. |
-| Unpack the client's filestore | Into `data/filestore/<reference>`, whatever the archive's top level. Then it looks for each file that the attachments name. | An existing target is refused. Missing files are a finding, and a filestore with none of them is another database's. |
-| Build the client's source | The core cloned at its commit into `.repos/<flavour>-<version>-<commit>`, with a venv and a source `odoo.conf` whose `addons_path` is the client's directories in the client's order, then the core's, with `data_dir` in the environment. The Python packages the installed modules declare (`external_dependencies`) are installed too; classification records them, mapping import names to pip names (`OpenSSL` → `pyOpenSSL`). | Pinned: the directory carries the commit, and nothing moves it. The modules' packages are installed **held to what the venv already has**: a module listing `lxml` unpinned once upgraded it past what Odoo 12 imports. A package that would need an upgrade fails the step by name. |
-| Copy the reference to a working database | `createdb -T <reference> <copy>`, phrase `COPY`. | The reference itself is never opened. |
-| Survey what the copy can act on | Reads the reference as its owner. Each armed neutralisation rule becomes a finding, ranked by the severity the catalogue declares (tax and EDI critical, crons high, IAP medium…). Also records the overdue crons, queued jobs by channel and state, and the mail queue. Failed mail that a retry would send is a finding of its own. | Reads only. A role that cannot read a column gets "could not tell", never "clean". |
-| Check each installed module along the chain | Follows every installed Odoo and OCA module through each step's OpenUpgrade fate, and finds its code at each step: the core, then the client's OCA repositories. For the steps where gaps remain, it looks in **every** OCA repository, listed from GitHub's API. Gaps, and modules that moved repository, become findings; custom modules are listed to port. | OCA trees are blobless, one-commit clones cached in `.repos/oca-trees/`. A missing branch leaves an `.absent` marker; a network failure stops the step instead of being taken for one. |
-| Scan the client's own code for network calls | Every installed module that is neither Odoo's nor OCA's, for `requests`, `urllib`, `smtplib`, `ftplib`, `paramiko`, `zeep`, sockets, processes, RPC, job-queue delays and Odoo's IAP client; `tests/` and `migrations/` skipped. | Every pattern must first match its own control line, or no result is reported. "No pattern matched" is not "safe". |
-| Audit the client's own modules | Reads the reference only. For every module the intake classified as the client's own, plus any you name, it records the evidence for deciding whether to drop, replace or port it: the installed modules that depend on it; each model it created, with its rows and rows written since a date you give (a wizard: times opened, from its id sequence); each stored field it created, with the rows holding a value (`false` and `''` are not values), those written since the date, and the last write; its many2many links; its documents (in the Print menu? registered under another module's namespace, a trap when that module updates? attachments named as it names its PDF); and whether OCA publishes a module of that name at the target. Given a migrated database, it checks each field and table survived; given a web access log (Odoo's or a proxy's), it counts prints per document since the date. Each module is labelled *in use*, *in use, undated*, *prints unknown*, *not used since*, or *no data*. | Odoo records no print, and a production log at `log_level = warn` records no request. A proxy's log names the documents opened by address, but not those printed from Odoo's own screens (`POST /report/download`): with any of these, a document without other prints is *unknown*. Ask the client before you drop it. Files a module's code writes as attachments, rather than through a document, are not attributed to it. The label is evidence; what the module does, and whether 18 covers it, is read from its code. |
-| Find bank statement lines imported twice | For a source up to 13.0, where a statement line never reconciled has no entry: OpenUpgrade's 14.0 step gives every such line one (bank against suspense), with no switch ([OCA/OpenUpgrade#3056](https://github.com/OCA/OpenUpgrade/issues/3056)), so a statement imported twice becomes bank movements that never happened. Reads the reference only. A statement is trusted when its opening balance plus its lines equals its closing balance, both from the bank's file. A day that two trusted statements of one journal hold with the same lines and the same end-of-day balance is one bank day imported twice. Of each movement's copies one is kept (a reconciled one if any); each other unreconciled copy is a **duplicate**, each other reconciled copy a movement **reconciled twice**. Also counts the unreconciled lines, and those after the company's lock date. Writes `findings/data/bank-duplicate-lines.tsv`, a guarded `bank-duplicate-lines.sql` and one finding. It also lists the unreconciled lines dated on or before the later of the company's fiscal-year and period lock dates, other than the duplicates, in `bank-locked-unreconciled.tsv`: the file to deliver if the client's accountant decides not to carry closed periods' lines into the new version. A line whose exact amount matches an open receivable or payable item of the same partner is marked kept: it may be money never registered. `bank-locked-unreconciled.sql` leaves the others behind, still guarded (no journal item, still in a closed period), and is **optional**: it goes in the hook only on the accountant's decision. It also shortens the 14.0 step, which spends most of its time giving those lines entries. | Matching amount, date and label is not proof: two equal fees on one day are two movements. Repeats the balances cannot prove are not listed. It deletes nothing. The SQL deletes a line only while no journal item points at it and its kept twin still has the same content, so it is idempotent. Put it in the first step's pre hook (`hooks/<first step>-pre.sql`), which runs on the working copy, and re-run the step on the final copy. A movement reconciled twice is already in the books twice: the client's accountant corrects it. The Norma 43 import sets no `unique_import_id`, which is how a repeated file goes unnoticed. |
-| Find journal codes the target refuses | Reads the reference only. Per company, the journals that share a code, and those whose codes differ only by case or surrounding spaces. In each group the journal with most entries keeps its code; every other gets a proposed code of 1 to 5 letters or digits, unique in the company. Writes `findings/data/journal-codes.tsv`, a guarded `journal-codes.sql` and one finding. | Odoo declares `unique (company_id, code)`. From 15.0 each step drops it and adds it again; with a shared code it only logs `unable to add constraint`, and the migrated database keeps no constraint. Edit the `proposed` column (a bank and brand code reads better than a generated one) and run the step again: it keeps your codes and refuses, by name, one that is not 1 to 5 letters or digits or not unique. The table also takes a code for **any** other journal, the one that keeps a group's code included, for a readable scheme (for instance, bank journals by company and age). That is optional: Odoo 18 names a new entry after the journal's last entry, so a renamed journal with history keeps its numbering, but anything that selects journals by code (an accountant's export) needs the table as its equivalence. A code equal to the current one renames nothing, and a code another journal holds now is refused, since the guarded SQL renames one journal at a time. The SQL changes only `account_journal.code`, so no sequence and no existing entry number moves, and only while the journal still has its old code and the new one is free. Put it in the first step's pre hook. |
-| Rehearse uninstalling modules on a copy | For modules with no code at some step of the chain. OpenUpgrade documents no procedure for them; its maintainers leave it to the operator to port the module's scripts or uninstall it ([OCA/OpenUpgrade#5336](https://github.com/OCA/OpenUpgrade/issues/5336)). An uninstall deletes what the module owns, drops its tables and columns with `CASCADE`, and uninstalls its dependents, so this step shows what it takes on the client's data. It clones a **neutralised** working copy to a throwaway database with a hard-linked filestore, uninstalls there through the source version's `odoo-bin shell` (the Apps screen's own call), then neutralises and checks the throwaway database. Every table of the two databases is then compared by exact row count and columns. Each difference is named **module data** (owned through `ir_model_data`, reloaded on reinstall), **wizard**, **metadata**, **recomputed** (a related column), **empty**, or **data lost**. | The working copy is never modified, so a dropped column's values are counted where it still exists. Refuses the reference, a copy that is not neutralised, a module that is not installed, and an existing throwaway name; phrase `REHEARSE`. A table that lost more rows than the modules owned is data lost, a cascade included. The finding is `high` when anything is. The throwaway database is left for inspection. |
+- **a backup of the database**: Odoo's zip, `pg_dump -Fc` or plain SQL;
+- **the filestore**, the attached files. Odoo's zip usually has it inside;
+- **the add-ons** their server loads, in an archive, with the `.git` directories if they have them;
+- **their `odoo.conf`**;
+- a web server log, if they keep one: it shows which documents they print.
 
-Any step can be run again on a newer copy. Its findings are brought up to date, except those you decided on or wrote in:
-those stay, and the new figures are added as `<finding>-2`.
+**Menu → Migration → Take in a client copy** works through them, in this order.
+You see and confirm each step before it runs.
 
-The source instance is then opened like any other version, through the
-[guarded start](production-copies.md#opening-a-migrated-database-for-testing):
+| Step | You get |
+|---|---|
+| [Restore the client's dump](#restore-the-clients-dump) | the **reference**: a database that nobody modifies |
+| [Create the read-only role](#create-the-read-only-role) | a role to look at the reference, without its secrets |
+| [Unpack and classify the add-ons archive](#unpack-and-classify-the-add-ons-archive) | whose each installed module is: Odoo's, OCA's or the client's |
+| [Identify the client's core](#identify-the-clients-core) | official Odoo or OCB, the exact commit, and any file they changed |
+| [Unpack the client's filestore](#unpack-the-clients-filestore) | the attachments in place, and which ones are missing |
+| [Build the client's source](#build-the-clients-source-and-open-a-copy) | their Odoo, able to run here |
+| [Copy the reference to a working database](#build-the-clients-source-and-open-a-copy) | a copy you can open |
+| [Survey what the copy can act on](#survey-what-the-copy-can-act-on) | what would reach the outside |
+| [Check each installed module along the chain](#check-each-installed-module-along-the-chain) | which modules have no code at some step |
+| [Scan the client's own code for network calls](#scan-the-clients-own-code-for-network-calls) | code that calls other services |
+| [Rehearse uninstalling modules on a copy](#rehearse-uninstalling-modules-on-a-copy) | what the client loses without a module |
+| [Audit the client's own modules](#audit-the-clients-own-modules) | which ones they use |
+| [Find bank statement lines imported twice](#find-bank-statement-lines-imported-twice) | the duplicates, and the SQL that removes them (sources up to 13.0) |
+| [Find journal codes the target refuses](#find-journal-codes-the-target-refuses) | new codes, and the SQL that sets them |
+
+Then [generate the environment](environment.md) again: it proposes the core and the OCA repositories that the intake found.
+
+**Where it is written.** The environment's `intake.json`, tables in `findings/data/intake-*.tsv`, and one entry per finding in
+the [findings ledger](checks-findings.md#recording-what-the-migration-finds). Findings are `internal`: the text for the client
+is yours to write.
+
+**When a newer copy arrives**, run the steps again. Findings are brought up to date, except those you decided on or wrote in:
+those stay, and the new figures are added as `<finding>-2`. The audit, bank line, journal code and uninstall steps add a new
+finding each time: withdraw the old one.
+
+## Restore the client's dump
+
+It makes a new database, the reference, and refuses a name that exists. From a zip it also puts the filestore in place. From a
+zip or plain SQL it writes `<reference>.dump` as well, which is what `run_migration.sh` takes.
+
+- With `pg_dump -Fc`, the tables restored are counted against those of the dump. With a zip or plain SQL, which have no list of
+  them, it checks that the dump is complete to its last line.
+- A zip of another Odoo version is refused. For the other formats, a version that is not the one you said is a high-severity finding.
+- Each error is compared with a list of known, harmless ones, such as an aggregate that
+  [PostgreSQL 14 changed](https://www.postgresql.org/docs/release/14.0/). Any other is a high-severity finding. All of them are in
+  `findings/data/intake-restore.stderr`.
+- If the restore does not reach the end, the step fails and removes the database: it would have every table and no rows.
+
+## Create the read-only role
+
+It can read, and nothing else. It does not see passwords, PINs, tokens, keys, saved cards, gift card codes, system parameters or
+the content of attachments. **It does see** what someone typed in a free text, such as a password in a note.
+
+Its own password is random, is never shown, and is only in `~/.pgpass`. After updating `odoo_dwg`, run this step again with the
+same role: it applies the current permissions and keeps the password.
+
+## Unpack and classify the add-ons archive
+
+Two steps. The first unpacks the archive in `client-src/` and makes it read-only. The second follows the `addons_path` of the
+client's `odoo.conf`, and records:
+
+- per repository: its address, its commit, how far it is from the published one, and files changed without a commit;
+- per installed module: where it loads from, and whether it is OCA's.
+
+A module is OCA's by its repository or by the `website` of its manifest. **OCA modules copied outside OCA's repositories are
+listed apart: compare them with OCA's, because they may have changes.**
+
+Nothing in the archive is run, git filters and hooks included, and the client's servers are never contacted. Passwords in a
+repository's address are removed before anything is recorded.
+
+## Identify the client's core
+
+It compares the client's Odoo with the history of official Odoo and of [OCB](https://github.com/OCA/OCB), and finds the commit.
+Installations from Odoo's packages (`.deb`, nightly) are known too.
+
+- A file that is in neither history is a **local patch**: someone changed Odoo's code, and the change will be lost unless you
+  carry it.
+- Files that only the client has, such as a stray `.xml_backup`, are listed apart.
+- If the archive has only the add-ons, changes in `odoo/` itself cannot be seen, and the finding says so.
+- The packages also bring Odoo's website themes, which the repository does not: the installed ones are named.
+
+## Unpack the client's filestore
+
+Into `data/filestore/<reference>`. It then looks for each file that the attachments name. Missing files are a finding, and a
+filestore with none of them is another database's. Not needed after a zip that had it.
+
+## Build the client's source, and open a copy
+
+*Build the client's source* makes their exact Odoo: the core at its commit, their add-ons in their order, and the Python
+libraries that the installed modules declare. A library that would need to change the version of one that Odoo asks for stops
+the step, by name. A core with local patches is not built: only official Odoo or OCB, unchanged, can be made again here.
+
+*Copy the reference to a working database* (phrase `COPY`) makes the copy to open. The reference itself is never opened:
 
 ```bash
 ~/odoo-migrations/12-to-18/open_for_testing.sh 12.0 acme_copy
 ```
 
-With an intake, the guarded start:
-- **refuses the reference database by name**;
-- **gives a copy its own filestore on first start**, as hard links to the reference's. That takes no
-  space, and Odoo never rewrites an attachment file in place, so the reference's files stay as they were;
-- **uses the environment's `data_dir`** for every version, so a migrated database finds the client's
-  attachments too.
+This script [neutralises the copy before each start](production-copies.md#opening-a-migrated-database-for-testing), and gives
+it the client's attachments as hard links, which take no space.
 
-The chain carries the same `data_dir`: every step's configuration names it. Before the first step, and
-after any resume from a checkpoint, the driver gives its working database hard links to the reference's files
-(`[filestore] … hard links to …`). It does so over what an earlier run left, so the cutover gets the files
-added since the rehearsal.
+## Survey what the copy can act on
 
-Each step's venv also needs what the client's modules declare in `external_dependencies`, at that
-step's version. After generating with an intake, the tool lists them per step and offers to install
-them, held to what each venv has. Before each step the driver checks them with that step's interpreter,
-as Odoo would, and stops naming the module and the library (`[python] … needs … for 13.0: not
-installed`) instead of failing minutes into the step.
+Reads the reference. Everything that would reach the outside becomes a finding: tax integrations in production, scheduled jobs
+past their time, queued jobs, mail waiting to be sent, and failed mail that a retry would send. If the role cannot read
+something, it says "could not tell", never "clean".
+
+## Check each installed module along the chain
+
+Follows every installed module through each step, renames included, and looks for its code: in the core, in the client's OCA
+repositories and, where it is missing, in **every** OCA repository. Gaps, and modules that moved to another repository, are
+findings. The client's own modules are listed to port.
+
+What to do with each: [modules without code, or with new names](modules.md).
+
+## Scan the client's own code for network calls
+
+Looks in the modules that are neither Odoo's nor OCA's for libraries and calls that reach other systems (`requests`, `smtplib`,
+`ftplib`, sockets, processes, IAP…). "No pattern matched" does not mean "safe".
+
+## Rehearse uninstalling modules on a copy
+
+For modules with no code at some step. OpenUpgrade leaves them to you
+([OCA/OpenUpgrade#5336](https://github.com/OCA/OpenUpgrade/issues/5336)), and an uninstall deletes what the module owns and the
+modules that depend on it. This step shows what that takes from the client's data.
+
+It needs a **neutralised** working copy, which it does not modify: it uninstalls on another copy (phrase `REHEARSE`) and compares
+every table of the two. Each difference is one of:
+
+| Kind | Is |
+|---|---|
+| module data | records that come with the module, and come back if it is installed again |
+| wizard, metadata, empty, recomputed | nothing of the client's |
+| grew | a table with more records than before |
+| **data lost** | anything else. The finding is then `high` |
+
+If the client accepts it, [retire the module before the chain](modules.md#retiring-a-module-before-the-chain). The other copy
+stays, for you to look at.
+
+## Audit the client's own modules
+
+For deciding whether to drop, replace or port each of the client's modules, and any other you name. Per module, it gathers:
+
+- the installed modules that depend on it;
+- its models and stored fields, with how many records use them, and how many since a date you give;
+- its documents, with how many times each was printed, if you give it a web log (Odoo's or a proxy's);
+- whether a module of that name is, at the target, in the OCA repositories that
+  [the check along the chain](#check-each-installed-module-along-the-chain) downloaded. An empty cell does not mean that OCA has none;
+- if you name a migrated database, what survived.
+
+| Label | Means |
+|---|---|
+| *in use* | there is activity since your date |
+| *in use, undated* | a wizard of its was opened, or records are linked through it, with no date |
+| ***prints unknown*** | it has documents, and nothing says whether they are printed. **Ask the client** |
+| *not used since* | it holds data, none of it since your date |
+| *no data* | nothing it created holds anything |
+
+*Prints unknown* is normal: Odoo keeps no record of printing, and a web log does not name the documents printed from Odoo's own
+screens. The label is evidence, not a decision: what the module does is in its code.
+
+## Find bank statement lines imported twice
+
+For sources up to 13.0. A bank line that nobody reconciled has no journal entry there, and OpenUpgrade's 14.0 step gives one to
+each ([OCA/OpenUpgrade#3056](https://github.com/OCA/OpenUpgrade/issues/3056)). A statement imported twice then becomes money that
+never moved.
+
+It only calls something a duplicate when the bank's own balances prove it: two equal fees on one day are two movements. It
+reads the reference and deletes nothing. In `findings/data/` it writes:
+
+| File | Holds |
+|---|---|
+| `bank-duplicate-lines.tsv` | the duplicates, and the movements **reconciled twice**. Those are already in the books twice: the client's accountant corrects them |
+| `bank-duplicate-lines.sql` | removes the duplicates, only while nobody has reconciled them |
+| `bank-locked-unreconciled.tsv` | the unreconciled lines of closed periods. Lines whose amount matches something the partner still owes are marked, because they may be money never registered |
+| `bank-locked-unreconciled.sql` | leaves those lines behind. **Optional**: only if the client's accountant decides it. The 14.0 step is also much shorter without them |
+
+To apply one, put it in the first step's [hook](running.md#change-data-around-a-step-hooks), `hooks/<first step>-pre.sql`. It then
+runs on each copy, the last one included.
+
+## Find journal codes the target refuses
+
+Odoo does not allow two journals of a company with the same code. When there are, the migrated database ends without that
+protection, and only the log says so.
+
+It lists those journals, and those whose codes differ only by case or spaces. In each group the journal with most entries keeps
+its code, and the others get a new one. In `findings/data/` it writes `journal-codes.tsv` and `journal-codes.sql`, which goes in
+the first step's hook too.
+
+- To choose the codes yourself, edit the `proposed` column (1 to 5 letters or digits) and run the step again.
+- You can also give a code to any other journal: add a row with the same ten columns, its id in `journal_id` and the new code in
+  `proposed`, and run the step again. The numbers of existing entries do not change, but an export of the accountant's
+  that selects journals by code needs the table.
+
+## What the chain takes from the intake
+
+- **The attachments.** Before the first step, and each time it resumes, the driver gives its working database the reference's
+  files, as hard links. The cutover so gets those added since the rehearsal.
+- **The Python libraries of the client's modules.** After generating the environment, the tool lists them per step and offers to
+  install them. Before each step the driver checks them, and stops with the module and the library if one is missing
+  (`[python] … needs … for 13.0: not installed`).

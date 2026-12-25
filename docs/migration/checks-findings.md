@@ -4,7 +4,7 @@ title: "Checks and findings"
 description: "Ask a database for what breaks a migration, and record what the migration finds with the client's decisions."
 tags: [migration, audit, findings, reports]
 audience: [developer]
-updated: 2026-09-25
+updated: 2026-12-25
 ---
 
 # Checks and findings
@@ -37,7 +37,7 @@ run it:
 | Unreconciled lines of closed periods | sources up to 13.0 | information: carrying them is the accountant's decision |
 | Declared unique and check constraints PostgreSQL does not have | any | found; with 19.0's unique indexes; long names compared as PostgreSQL or Odoo cuts them, foreign keys not read |
 | Required fields left empty | any | found on active records; archived-only is information; binaries by their attachment. With the read-only role, fields it may not read are named as not checked |
-| Statement lines stored as reconciled with a line still in suspense | from 14.0 | found; the same selection as the 14.0 repair |
+| Statement lines stored as reconciled with a line still in suspense | from 14.0 | found; the same lines that [the driver checks after 14.0](repairs.md#at-140-statement-lines-stored-as-reconciled) |
 | Saved filters and exports naming fields the database lacks | any | found; paths followed through relations, domains parsed and never evaluated |
 
 Saved filters and exports cross the chain as records, but the field names inside them are not
@@ -46,7 +46,8 @@ inside a path, or when the module that defined a field is retired. Odoo then fai
 opens them. On a database before the client-modules stage, the fields of modules still installed without
 code count as present.
 
-The driver's target step rewrites the ones whose fields have a successor ([running](running.md)); what
+For a source up to 12.0, the driver's target step rewrites the ones whose fields have a successor
+([details](repairs.md#at-the-target-saved-filters-and-exports)); what
 the audit still reports afterwards is what users save again.
 
 Each finding names its fix (an intake step, a data correction on the working copy, the client's
@@ -74,17 +75,42 @@ by hand: correct the ledger and render the report again.
 
 ### What a finding carries
 
-Every finding carries the following, and one without its evidence or its query is refused:
+Every finding carries the following. One without any of them, or with a key that is not in this section, is
+refused:
 
 | Field | Holds |
 |---|---|
 | `id` | A kebab-case id, unique; a withdrawn finding's id is never reused |
 | `severity` | `critical`, `high`, `medium`, `low` or `info` |
 | `audience` | `client` or `internal`; an internal finding never reaches the client report |
+| `found` | The date, as `2026-12-25` |
+| `phase`, `category` | Where in the migration it was found, and what it is about, in your words |
+| `subject`, `summary` | What it is about, exactly (a module, a table…), and what happens |
 | `evidence` | The structured facts it rests on |
 | `query` | The command or SQL that re-derives it |
 | `action` | The proposed action |
-| `decision` | `pending`, `accepted`, `act` or `declined`, with date and note; earlier decisions stay in `history` |
+| `decision` | Its `state` (`pending`, `accepted`, `act` or `declined`), date and note; earlier decisions stay in `history` |
+
+A file for *Add findings from a JSON file* holds a list of them, even for one:
+
+```json
+[
+  {
+    "id": "sii-production",
+    "found": "2026-12-25",
+    "phase": "intake",
+    "severity": "high",
+    "category": "external",
+    "audience": "internal",
+    "subject": "l10n_es_aeat_sii",
+    "summary": "The copy would send invoices to the tax agency's production service.",
+    "evidence": {"companies in production": 1, "invoices pending": 12},
+    "query": "odoo-dwg neutralise check --database acme_copy",
+    "action": "Neutralise every copy before opening it.",
+    "decision": {"state": "pending", "date": "2026-12-25", "note": ""}
+  }
+]
+```
 
 The query is mandatory because a figure quoted from memory, rather than re-derived, is how a report ends up
 telling a client something that is not so.

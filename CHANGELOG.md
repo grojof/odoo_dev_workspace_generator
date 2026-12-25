@@ -24,6 +24,12 @@ All notable changes to this project are documented here. The format is based on
   migrations under way.**
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
+### Changed
+- **The documentation is easier to follow, and checked against the code.** The page on running a migration is now three:
+  [running it](docs/migration/running.md), [what the driver repairs](docs/migration/repairs.md) and
+  [modules without code or with new names](docs/migration/modules.md). Taking in a client copy is explained step by step, and
+  what only matters to maintainers is in [a page of its own](docs/project/maintenance.md).
+
 ### Fixed
 - **A neutralised copy can no longer charge a card.** Payment providers were disabled but kept their keys, and a
   point of sale with a Stripe terminal charged with them. In 12.0, so did the website with Stripe. The other card

@@ -14,7 +14,7 @@ never changes the host without first showing you every command it will run.
 |---|---|
 | **Workspaces** | A workspace per client and several Odoo versions (12.0–20.0) side by side. Odoo and OCA code is cloned once and shared. Each instance gets its own venv, `odoo.conf`, `addons-custom` / `addons-oca`, VS Code files set up for the official Odoo extension, and a README. A client's backup is restored neutralised, before Odoo can see it. |
 | **Host provisioning** *(optional)* | Build dependencies, PostgreSQL and its role, wkhtmltopdf and rtlcss. Optionally, an outbound firewall that denies by default and asks first (OpenSnitch), and local mail capture (Mailpit). |
-| **Taking in a client copy** | Restores the dump into a reference database that nobody modifies, and creates a read-only role that cannot see secrets. It classifies the client's add-ons and identifies their core (official or OCB, down to the commit). It audits their own modules from their data, and finds data the target will refuse. |
+| **Taking in a client copy** | Restores the backup (Odoo's zip, `pg_dump -Fc` or plain SQL) into a reference database that nobody modifies, and creates a read-only role that cannot see secrets. It classifies the client's add-ons and identifies their core (official or OCB, down to the commit). It audits their own modules from their data, and finds data the target will refuse. |
 | **Migration 12 → 19** | Each version uses its own interpreter through `uv`. A preflight checks the host, the dump and add-on coverage. Custom modules are staged. The driver takes a checkpoint after each step, runs your own pre and post hooks, and repairs known OpenUpgrade defects. After the chain it can carry the client's own modules to new names: renamed, merged, replaced or retired, as you decided. |
 | **Safe copies of production** | Neutralises crons, tax and EDI links, payments, IAP and mail, and records every change inside the database. The driver neutralises again after every step, and giving production's settings back is always your own explicit action. |
 | **Checks and findings** | `migrate audit` looks for the data problems that break or distort a migration. A findings ledger keeps the evidence and the client's decisions, and renders the client and internal reports in English or Spanish. |
@@ -66,6 +66,10 @@ odoo-dwg                           # the interactive menu; add --lang es for Spa
 
 From a clone, with nothing installed: `python3 -m odoo_dwg`. It is the same entry point.
 
+**To update it:** `uv tool upgrade odoo-dev-workspace-generator`, or `git pull` in the clone. What the tool had already generated does
+not change by itself: run *Refresh generated files* in each workspace, and generate again the environments of migrations under
+way. The [release notes](https://github.com/grojof/odoo_dev_workspace_generator/releases) say if a version needs anything else.
+
 ```bash
 odoo-dwg workspace                 # create and manage per-client workspaces
 odoo-dwg provision                 # check the host (read-only table), then apply if you choose
@@ -104,10 +108,11 @@ needed. Which Python and PostgreSQL each Odoo version takes is in the
 | Prepare a host from nothing | [WSL 2 setup](docs/host/wsl-setup.md) · [Provisioning](docs/host/provisioning.md) |
 | Keep a host from reaching the outside, and capture mail | [Egress control and mail capture](docs/host/egress-control.md) |
 | Create a workspace and understand its tree | [Workspace layout](docs/workspace/layout.md) · [Profile fields](docs/workspace/configuration.md) · [Editor](docs/workspace/editor.md) |
-| Migrate a database | [Overview](docs/migration/README.md), then in order: [environment](docs/migration/environment.md) → [intake](docs/migration/intake.md) → [copies of production](docs/migration/production-copies.md) → [running](docs/migration/running.md) → [rehearsing](docs/migration/rehearsing.md) → [checks and findings](docs/migration/checks-findings.md) |
+| Migrate a database | [Overview](docs/migration/README.md), then in order: [environment](docs/migration/environment.md) → [intake](docs/migration/intake.md) → [copies of production](docs/migration/production-copies.md) → [modules without code](docs/migration/modules.md) → [running](docs/migration/running.md) → [what the driver repairs](docs/migration/repairs.md) → [checks and findings](docs/migration/checks-findings.md) |
+| Try a migration without a client's database | [Rehearsing a migration](docs/migration/rehearsing.md) |
 | Know what is supported, and why | [Support matrix](docs/reference/support-matrix.md) |
 | See where the project is going | [Roadmap](docs/project/roadmap.md) · [Changelog](CHANGELOG.md) |
-| Contribute | [CONTRIBUTING](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) (guide for AI agents) · [SECURITY](SECURITY.md) |
+| Contribute | [CONTRIBUTING](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) (guide for AI agents) · [keeping the tool current](docs/project/maintenance.md) · [SECURITY](SECURITY.md) |
 
 Assistants get thin skills in `.claude/skills/` over the read-only checks: migration triage, the migration
 coherence check, the OpenSnitch rule check and the Mailpit configuration.

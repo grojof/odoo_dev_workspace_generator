@@ -4,7 +4,7 @@ title: "Setting up a WSL Ubuntu 24.04 host"
 description: "Step by step, from a Windows PC to an Odoo workspace running in its own WSL machine."
 tags: [host, wsl, setup]
 audience: [developer]
-updated: 2026-10-09
+updated: 2026-12-25
 ---
 
 # Setting up a WSL Ubuntu 24.04 host
@@ -77,9 +77,11 @@ Either way, the tool now lives in the machine's own disk, which is much faster t
 
 ## 5. Prepare the machine
 
+The menus are in English here, as in this guide. For Spanish, use `--lang es`.
+
 ```bash
 cd ~/odoo_dev_workspace_generator
-sudo python3 -m odoo_dwg provision
+sudo python3 -m odoo_dwg --lang en provision
 ```
 
 1. Choose **2) Apply (install what's missing)**.
@@ -106,14 +108,16 @@ Open the machine again (`wsl -d OdooDevServer`); `uv --version` must answer.
 
 ```bash
 cd ~/odoo_dev_workspace_generator
-python3 -m odoo_dwg workspace
+python3 -m odoo_dwg --lang en workspace
 ```
 
 1. Choose **1) Create a workspace**, then **1) New (quick)**.
 2. *Workspace name*: a short name, for example `demo`.
 3. *Odoo versions*: press **Enter** for `18.0`, or type the ones you want, separated by commas.
-4. *OCA repositories*: press **Enter**.
-5. It shows the plan. Answer **y**. It downloads Odoo and builds its Python environment, which takes a while
+4. *Odoo's code*: press **Enter** for the official one ([OCB](../workspace/layout.md#official-odoo-or-ocb) is OCA's).
+5. *OCA repositories*: press **Enter**.
+6. For Odoo 12, 13 or 14 it asks for the *interpreter*: choose the one marked *(recommended)*.
+7. It shows the plan. Answer **y**. It downloads Odoo and builds its Python environment, which takes a while
    the first time. Then **0** to leave.
 
 ## 8. Start Odoo

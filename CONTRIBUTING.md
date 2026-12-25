@@ -265,11 +265,11 @@ function whose last command succeeds, which is exactly the bug that verifier exi
 
 `verify_workspace_versions.py` previews a plan, asks before applying (or not, with `--yes`), and removes
 what it created. See
-[`docs/workspace/layout.md`](docs/workspace/layout.md#re-verifying-every-version) for when to run it.
+[keeping the tool current](docs/project/maintenance.md#every-odoo-version-built-and-started) for when to run it.
 
 `verify_support_matrix.py` exits non-zero on drift and never edits the declared matrix: fixing drift means editing
 `odoo_dwg/models.py` and `docs/reference/support-matrix.md` together. The editor check has its own procedure for
-acting on what it reports: [`docs/workspace/editor.md`](docs/workspace/editor.md). There is no scheduled job running it — make it a
+acting on what it reports: [keeping the tool current](docs/project/maintenance.md#the-odoo-editor-extension). There is no scheduled job running it — make it a
 habit before touching the matrix, and every few months otherwise, since a bound drifts when *Odoo* changes,
 not when this repository does.
 

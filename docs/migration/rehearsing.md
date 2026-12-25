@@ -65,7 +65,7 @@ counted as declaring nothing.
 
 A chain rehearsed only against the client's own add-ons exercises the classes of change *that client*
 happens to meet. **Menu → Migration → Generate the migration tester** writes an add-on of the tool's own
-into every step's `addons/odoo<major>/custom`, with one probe per class of change the chain actually
+into the `addons/odoo<major>/custom` of the source version and of every step, with one probe per class of change the chain actually
 contains — taken from that chain's own `upgrade_analysis.txt` files and `apriori.py`, never invented:
 
 ```
@@ -83,6 +83,9 @@ passed.
 Each probe is a **declaration**, not synthesized model code — a record naming the subject, the class, the
 step its analysis predicts it at, and that file's own line. (Generated model code referring to the subject
 would fail on the *source* version when derived wrongly, destroying the rehearsal instead of measuring it.)
+
+**Install it in the source database before the chain**: it is called `odwg_migration_tester`, and you can name it among the
+modules when you seed the demo one.
 
 After a step, **Check the migration tester** asks the database what became of each subject, by reading its
 `ir_model` and `ir_model_fields`. It needs no Odoo running, which is the point: the step worth asking about
@@ -116,7 +119,7 @@ The others are printed too, one line each, so you can see the question was asked
   measured, and is not counted as a pass. A real run reported two module probes as `gone as predicted`
   about modules that had never been installed — absent proves nothing on its own.
 
-If the module never installed, every probe reports `absent` rather than a reassuring `intact`.
+If the tester was never installed there, the check stops and says so (`The tester is not installed in …`).
 
 **A module the chain installs along the way.** The preflight reads the source database once, so it cannot
 see a module that does not exist yet: `partner_firstname_portal` appeared in an OCA repository at 18.0, was
