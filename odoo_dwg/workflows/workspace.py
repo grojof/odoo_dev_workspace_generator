@@ -523,9 +523,10 @@ def _delete_database(cfg: WorkspaceConfig) -> None:
         print(level_text("WARN", tf("{} is of Odoo {} and was never neutralised: it may not be a copy. Make sure that "
                                     "nobody needs it.", database, base)))
     filestores = sorted({path for version in cfg.versions if (path := _filestore(cfg, version, database)).is_dir()})
+    preview_commands(commands := planners.plan_delete_database(cfg, database, filestores))
     if not confirm_with_phrase(tf("This deletes {} and its attached files. There is no way back.", database), database):
         return
-    apply_commands(planners.plan_delete_database(cfg, database, filestores))
+    apply_commands(commands)
 
 
 def _delete_workspace(cfg: WorkspaceConfig) -> bool:

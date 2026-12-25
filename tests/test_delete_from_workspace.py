@@ -34,12 +34,14 @@ def _databases(monkeypatch, *rows, base="18.0.1.3", neutralised="t"):
     monkeypatch.setattr(workspace, "choose", lambda label, options, **k: options[0])
 
 
-def test_a_database_goes_with_its_files_after_its_name_is_typed(cfg, applied, monkeypatch):
+def test_a_database_goes_with_its_files_after_its_name_is_typed(cfg, applied, monkeypatch, capsys):
     _databases(monkeypatch, ("acme_18", "40 MB", "f", "0"))
     store = workspace._filestore(cfg, "18.0", "acme_18")
     store.mkdir(parents=True)
     asked = []
-    monkeypatch.setattr(workspace, "confirm_with_phrase", lambda label, phrase: asked.append(phrase) or False)
+    # Every command is on screen before the question.
+    monkeypatch.setattr(workspace, "confirm_with_phrase",
+                        lambda label, phrase: asked.append(phrase) or "dropdb" not in capsys.readouterr().out)
     workspace._delete_database(cfg)
     assert asked == ["acme_18"] and not applied
     monkeypatch.setattr(workspace, "confirm_with_phrase", lambda *a: True)

@@ -190,9 +190,9 @@ def python_tuple(python: str) -> tuple[int, ...]:
 # The single authoritative declaration of what this tool supports. Every
 # operator-facing surface reads its bounds from here and none restates them, so
 # changing a bound here changes every surface. Each bound carries the evidence
-# backing it, because only Odoo 19 states a Python *maximum* outright: the rest
-# are derived from each branch's own requirements, and output must never pass a
-# derived bound off as an official Odoo requirement.
+# backing it, because 12.0 to 14.0 state no Python *maximum*: 14.0's is derived from
+# the branch's own requirements, and output must never pass a derived bound off as
+# an official Odoo requirement.
 #
 # The sources, their precedence and the procedure that re-derives them live in
 # docs/reference/support-matrix.md; tools/verify_support_matrix.py checks this data

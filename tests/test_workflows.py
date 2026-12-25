@@ -203,6 +203,26 @@ def test_quiet_shows_one_line_per_step_and_keeps_warnings(quiet, monkeypatch, ca
     assert "Receiving objects" not in out  # ordinary chatter is not
 
 
+@pytest.mark.parametrize("line,kept", [
+    ("DEPRECATION: Python 3.8 is old", True), ("this option is deprecated", True), ("x.py:3: DeprecationWarning: y", True),
+    ("Build failure", True), ("3 errors", True), ("ImportError: no module", True), ("done", False),
+    ("Setting up libgpg-error0 (1.47) ...", False), ("Unpacking warnings-common", True)])
+def test_the_lines_of_a_quiet_step_that_are_shown(quiet, line, kept):
+    assert bool(quiet._noteworthy(line)) is kept
+
+
+@pytest.mark.parametrize("error,menu", [(KeyboardInterrupt(), 0), (OSError("no psql"), 1)])
+def test_a_check_that_could_not_answer_does_not_say_clean_or_found(monkeypatch, error, menu):
+    from odoo_dwg import cli
+
+    def broken(*a):
+        raise error
+    monkeypatch.setattr(cli.checks, "egress_check", broken)
+    monkeypatch.setattr(cli, "provision_menu", broken)
+    assert cli.main(["egress", "check"]) == 2
+    assert cli.main(["--lang", "en", "provision"]) == menu
+
+
 def test_a_failing_step_prints_its_output_and_stops(quiet, monkeypatch, capsys):
     def run(cmd, check=False):
         return _Result(1, "context line\nboom: no such file\n") if cmd == "false" else _Result()
