@@ -34,14 +34,26 @@ If the ledger changed while the step waited for confirmation, the step SHALL wri
 
 ### Requirement: A client dump is restored into a reference nobody modifies
 
-The system SHALL offer an action that restores a client's custom-format dump into a database it names the
-reference, and that it SHALL NOT modify afterwards: every copy the operator works on is taken from it.
+The system SHALL offer an action that restores a client's backup into a database it names the
+reference, and that it SHALL NOT modify afterwards: every copy the operator works on is taken from it. The backup is one
+of these, known by its content and not by its name:
+- a custom-format dump (`pg_dump -Fc`);
+- Odoo's zip, from its database manager, Odoo Online or Odoo.sh;
+- plain SQL, compressed or not.
+
+From a zip, the system SHALL also take the attached files into the reference's filestore. From anything but a
+custom-format dump, it SHALL write the reference again as one, which is what the driver takes, and say where it is.
+
+A zip whose manifest names another version than the migration's source SHALL be refused. A database whose `base` is of
+another version SHALL be a finding of high severity.
 
 The restore SHALL:
 - not carry the dump's owners or grants;
 - drop nothing that exists: an existing database of that name SHALL be refused;
 - verify the tables and views restored against the dump's table of contents: a difference SHALL be a finding of
-  high severity;
+  high severity. Plain SQL has no table of contents: its last line SHALL say that it is whole;
+- run no command that plain SQL gives to `psql`, which could run programs. If it had any, a finding of high severity
+  SHALL say so;
 - fail when it does not reach the end (stopped, or given a cut dump), and remove the database it had created:
   such a restore leaves every table and no rows.
 
@@ -56,6 +68,11 @@ data, and code that uses it recreates it when it runs.
 - **WHEN** the dump defines `CREATE AGGREGATE … (SFUNC = array_cat, STYPE = anyarray)`
 - **THEN** the restore reports that one error as the known class, with its reason, and records a finding of
   low severity, and every table and view of the table of contents is present
+
+#### Scenario: The zip of Odoo's database manager
+
+- **WHEN** the operator gives a zip with `dump.sql`, `manifest.json` and `filestore/`
+- **THEN** the reference has its rows, the filestore its files, and `<reference>.dump` is ready for the driver
 
 #### Scenario: A restore cut short
 
@@ -138,6 +155,10 @@ modules do not load.
 
 Uncommitted changes, and installed modules without code, SHALL be recorded as findings.
 
+An installed module SHALL count as OCA's when its directory is a clone of an OCA repository, or when its manifest's
+`website` is an OCA repository, as OCA requires of its modules. In the second case nothing says whether somebody
+changed it: those modules SHALL be a finding of medium severity.
+
 A delivered repository SHALL be read without running any program it names, contacting any remote or writing in
 it. Of its configuration, git SHALL see only:
 - how its objects and references are stored;
@@ -145,6 +166,11 @@ it. Of its configuration, git SHALL see only:
 - what its branches follow.
 
 A submodule SHALL count as changed when it is at another commit; its own files are those of another repository.
+
+#### Scenario: OCA's modules copied into the client's repository
+
+- **WHEN** `custom/web_responsive` has `https://github.com/OCA/web` as its website, and `custom` is not a clone of OCA's
+- **THEN** the module is followed along the chain as OCA's `web`, and a finding says to compare it with OCA's
 
 #### Scenario: A legacy manifest
 

@@ -18,9 +18,9 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from .. import backup, neutralise, planners, preflight
 from .. import findings as fl
 from .. import intake as it
-from .. import neutralise, planners, preflight
 from ..i18n import t, tf
 from ..models import (
     DB_NAME_RE,
@@ -142,11 +142,18 @@ def _database_exists(env: MigrationEnv, name: str) -> bool | None:
 
 
 def restore_dump(env: MigrationEnv) -> None:
-    dump = Path(ask_text("Client dump (pg_dump -Fc)", required=True)).expanduser()
+    dump = Path(ask_text("Backup of the client's database (.zip, .dump, .sql or .sql.gz)", required=True)).expanduser()
     if not dump.is_file():
         print(level_text("ERROR", tf("Cannot read {}.", str(dump))))
         return
-    reference = ask_text("Reference database (never modified)", f"{dump.stem}_original")
+    copy = backup.read_backup(dump)
+    if copy.problem:
+        print(level_text("ERROR", t(copy.problem)))
+        return
+    if copy.version and copy.version != env.source:
+        print(level_text("ERROR", tf("The backup is of Odoo {}, and this migration starts at {}.", copy.version, env.source)))
+        return
+    reference = ask_text("Reference database (never modified)", f"{dump.name.split('.')[0]}_original")
     if not DB_NAME_RE.fullmatch(reference):
         print(level_text("ERROR", tf("Invalid database name: {}", reference)))
         return
@@ -154,21 +161,42 @@ def restore_dump(env: MigrationEnv) -> None:
         print(level_text("ERROR", tf("Database {} exists (or cannot be checked); it is not "
                                      "replaced.", reference)))
         return
-    if not apply_if_confirmed(planners.plan_intake_restore(env, dump, reference)):
+    filestore = env.data_dir / "filestore" / reference
+    if copy.files and filestore.exists():
+        print(level_text("ERROR", tf("{} already exists; it is not replaced.", str(filestore))))
         return
-    toc = run(f"pg_restore -l {shlex.quote(str(dump))}").stdout
-    expected = it.relations_in_toc(toc)
+    if not apply_if_confirmed(planners.plan_intake_restore(env, dump, reference, copy.kind, copy.files)):
+        return
+    custom = copy.kind == backup.CUSTOM
     restored = psql_scalar(it.RELATIONS_SQL, reference, env.db_host, env.db_port, env.db_user) or "?"
-    whole = restored == str(expected)
+    # A plain dump has no table of contents. Its last line, which the restore looked for, says that it is whole.
+    expected = it.relations_in_toc(run(f"pg_restore -l {shlex.quote(str(dump))}").stdout) if custom else None
+    whole = expected is None or restored == str(expected)
     stderr = read_text(str(planners.intake_restore_stderr(env))) or ""
-    verdicts = it.classify(it.parse_restore_errors(stderr))
+    errors, refused = (it.parse_restore_errors(stderr), 0) if custom else it.parse_psql_errors(stderr)
+    verdicts = it.classify(errors)
     found = [_finding(
         "intake-restore", "info" if whole else "high", reference,
-        f"Restored {dump.name} into {reference}: {restored} tables and views of {expected} in the "
-        f"dump's table of contents, {len(verdicts)} restore error(s).",
+        f"Restored {dump.name} into {reference}: {restored} tables and views"
+        + (f" of {expected} in the dump's table of contents" if custom else "")
+        + f", {len(verdicts)} restore error(s).",
         {"restored": restored, "in_dump": expected, "errors": len(verdicts)},
-        f"pg_restore -l {dump.name}; {it.RELATIONS_SQL}",
+        (f"pg_restore -l {dump.name}; " if custom else "") + it.RELATIONS_SQL,
         "none" if whole else "find out what is missing before relying on the reference")]
+    if refused:
+        found.append(_finding("intake-restore-commands", "high", "psql",
+                              f"The backup had {refused} command(s) for psql, which a dump of Odoo does not have. "
+                              "They were not run.", {"commands": refused},
+                              "the restore's stderr, findings/data/intake-restore.stderr",
+                              "find out where the backup comes from"))
+    base = psql_scalar("SELECT latest_version FROM ir_module_module WHERE name = 'base'", reference, env.db_host,
+                       env.db_port, env.db_user) or "?"
+    if not base.startswith(f"{env.source}."):
+        print(level_text("WARN", tf("The database is of Odoo {}, and this migration starts at {}.", base, env.source)))
+        found.append(_finding("intake-version", "high", "ir_module_module",
+                              f"The database is of Odoo {base}, and this migration starts at {env.source}.",
+                              {"base": base}, "select latest_version from ir_module_module where name = 'base'",
+                              "generate the environment for the version the client has"))
     for index, (error, known) in enumerate(verdicts, 1):
         if known is not None:
             found.append(_finding(f"intake-restore-{known.id}", "low", "pg_restore",
@@ -186,8 +214,16 @@ def restore_dump(env: MigrationEnv) -> None:
     if not whole:
         print(level_text("WARN", tf("{} tables and views restored of {} in the dump: the reference may be "
                                     "incomplete.", restored, str(expected))))
+    tables: dict[str, list[list[str]]] = {}
+    if copy.files:
+        more, tables = _filestore_findings(env, reference, filestore)
+        found += more
+    if not custom:
+        print(level_text("INFO", tf("When the intake is done, generate the environment, which then knows this filestore, "
+                                    "and run: bash {} {}", str(env.root / "run_migration.sh"),
+                                    str(planners.driver_dump(env, reference)))))
     record = env.intake or it.IntakeRecord(reference)
-    _record(env, _replace(record, reference_database=reference), found, {})
+    _record(env, _replace(record, reference_database=reference), found, tables)
 
 
 def create_reader(env: MigrationEnv) -> None:
@@ -276,23 +312,28 @@ def classify_archive(env: MigrationEnv) -> None:
                                   {r[0] for r in installed if r})
     needs: dict[str, list[str]] = {}
     unreadable = []
+    states = {d: repo_state(root / d) for d in layout.client_dirs}
+    copied: dict[str, str] = {}  # OCA's modules in a directory that is not a clone of OCA's
     for module in sorted(r[0] for r in installed if r):
         where = modules.loads_from.get(module)
         if where is None:
             continue
         manifest = next((root / where / module / m for m in it.MANIFESTS
                          if (root / where / module / m).is_file()), None)
-        imports = it.manifest_python_imports(read_text(str(manifest)) or "") if manifest else []
+        text = (read_text(str(manifest)) or "") if manifest else ""
+        if where in states and not it.oca_repo(states[where].get("remote", "")) and (repo := it.manifest_oca_repo(text)):
+            copied[module] = repo
+        imports = it.manifest_python_imports(text) if manifest else []
         if imports is None:
             unreadable.append(module)
             continue
         for name in imports:
             needs.setdefault(name, []).append(module)
     python_deps = it.pip_names(list(needs))
-    repos = [[d, *(repo_state(root / d).get(k, "") for k in
+    repos = [[d, *(states[d].get(k, "") for k in
                    ("remote", "branch", "head", "last_commit", "upstream", "ahead", "behind",
                     "dirty"))] for d in layout.client_dirs]
-    installed_rows = [[m, modules.loads_from.get(m, "MISSING")]
+    installed_rows = [[m, modules.loads_from.get(m, "MISSING"), copied.get(m, "")]
                       for m in sorted(r[0] for r in installed if r)]
     found = [_finding(
         "intake-archive", "info", record.archive_root,
@@ -308,6 +349,12 @@ def classify_archive(env: MigrationEnv) -> None:
                               {"modules": list(modules.installed_without_code)},
                               "findings/data/intake-installed.tsv (MISSING)",
                               "find the code or uninstall before the chain"))
+    if copied:
+        found.append(_finding("intake-oca-copied", "medium", "OCA modules outside their repository",
+                              f"{len(copied)} installed module(s) are OCA's by their manifest, in directories that are "
+                              "not clones of OCA's repositories: nothing says whether somebody changed them.",
+                              {"modules": copied}, "findings/data/intake-installed.tsv",
+                              "compare each with OCA's before the chain takes OCA's version"))
     for row in repos:
         if row[8]:
             found.append(_finding(f"intake-uncommitted-{_slug(row[0])}",
@@ -329,7 +376,7 @@ def classify_archive(env: MigrationEnv) -> None:
                                      for name, mods in sorted(needs.items())]],
         "intake-repos.tsv": [["dir", "remote", "branch", "head", "last_commit", "upstream",
                               "ahead", "behind", "uncommitted"], *repos],
-        "intake-installed.tsv": [["module", "loads_from"], *installed_rows],
+        "intake-installed.tsv": [["module", "loads_from", "copied_from_oca"], *installed_rows],
     })
 
 
@@ -468,30 +515,33 @@ def unpack_filestore(env: MigrationEnv) -> None:
         print(level_text("ERROR", tf("{} already exists; it is not replaced.", str(target))))
         return
     if apply_if_confirmed(planners.plan_unpack_filestore(env, archive, record.reference_database)):
-        _check_filestore(env, record, target)
+        found, tables = _filestore_findings(env, record.reference_database, target)
+        if found:
+            _record(env, record, found, tables)
 
 
-def _check_filestore(env: MigrationEnv, record: it.IntakeRecord, filestore: Path) -> None:
-    """Whether the files are those the reference's attachments name."""
+def _filestore_findings(env: MigrationEnv, reference: str,
+                        filestore: Path) -> tuple[list[dict], dict[str, list[list[str]]]]:
+    """Whether the files are those the reference's attachments name. Nothing when they are another database's."""
     rows = psql_rows("SELECT DISTINCT store_fname FROM ir_attachment WHERE store_fname IS NOT NULL ORDER BY 1",
-                     record.reference_database, env.db_host, env.db_port, env.db_user)
+                     reference, env.db_host, env.db_port, env.db_user)
     if rows is None:
-        print(level_text("ERROR", tf("Could not read database {}.", record.reference_database)))
-        return
+        print(level_text("ERROR", tf("Could not read database {}.", reference)))
+        return [], {}
     names = [row[0] for row in rows if row]
     missing = [name for name in names if not (filestore / name).is_file()]
     if names and len(missing) == len(names):
         print(level_text("ERROR", tf("None of the {} files that {} names is here: this filestore is another "
                                      "database's. Delete {} and unpack the right one.", len(names),
-                                     record.reference_database, str(filestore))))
-        return
-    _record(env, record, [_finding(
+                                     reference, str(filestore))))
+        return [], {}
+    return [_finding(
         "intake-filestore", "high" if missing else "info", "ir_attachment",
         f"{len(names) - len(missing)} of the {len(names)} files the attachments name are in the filestore.",
         {"named": len(names), "missing": len(missing), "sample": missing[:10]},
         "findings/data/intake-files-missing.tsv",
-        "ask the client for a filestore as recent as the dump" if missing else "none")],
-        {"intake-files-missing.tsv": [["store_fname"], *[[name] for name in missing]]})
+        "ask the client for a filestore as recent as the dump" if missing else "none")], {
+        "intake-files-missing.tsv": [["store_fname"], *[[name] for name in missing]]}
 
 
 def build_source(env: MigrationEnv) -> None:
@@ -586,7 +636,8 @@ def _installed_origins(env: MigrationEnv, record: it.IntakeRecord) -> dict[str, 
         if len(row) < 2 or row[1] == "MISSING":
             continue
         origin = it.module_origin(row[1], core, remotes)
-        out[row[0]] = (origin, it.oca_repo(remotes.get(row[1], "")) or "")
+        copied = row[2] if len(row) > 2 else ""
+        out[row[0]] = ("oca", copied) if copied else (origin, it.oca_repo(remotes.get(row[1], "")) or "")
     return out
 
 
@@ -615,6 +666,11 @@ def check_availability(env: MigrationEnv) -> None:
         return
     steps = env.chain()
     client_repos = {repo for origin, repo in installed.values() if origin == "oca" and repo}
+    # A name taken from a manifest may be of no repository, and one that is not there stops the plan.
+    named = {row[2] for row in _read_tsv(env, "intake-installed.tsv") if len(row) > 2 and row[2]}
+    if any(not list((env.repos_dir / "oca-trees").glob(f"{repo}-*")) for repo in named):
+        real = {repo.lower() for repo in github_org_repos("OCA") or named}
+        client_repos = {repo for repo in client_repos if repo not in named or repo.lower() in real}
     missing = {r: [v for v in steps if not planners.oca_tree_dir(env, r, v).exists()
                    and not Path(f"{planners.oca_tree_dir(env, r, v)}.absent").exists()]
                for r in client_repos}

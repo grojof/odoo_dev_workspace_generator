@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import zipfile
 
 import pytest
 
 from odoo_dwg import findings as fl
 from odoo_dwg import intake as it
+from odoo_dwg import planners
 from odoo_dwg.models import MigrationEnv
 from odoo_dwg.workflows import common
 from odoo_dwg.workflows import intake as wi
@@ -72,12 +74,15 @@ def test_classifying_the_archive_records_the_clients_dirs_and_what_is_off(env, m
                     "/srv/src/oca,\n  /srv/src/acme_l10n.es,/srv/src/core/addons\n")
     _answers(monkeypatch, str(conf), "ACME")
     monkeypatch.setattr(wi, "psql_rows", lambda *a, **k: [["base"], ["acme_sale"],
-                                                           ["partner_registry"], ["lost"]])
+                                                           ["partner_registry"], ["lost"], ["web_responsive"]])
     monkeypatch.setattr(wi, "repo_state", lambda path: {
         "remote": "https://github.com/acme/custom.git", "dirty": "acme_sale/models.py"}
         if str(path).endswith("custom") else {"dirty": "x.py"} if str(path).endswith("acme_l10n.es") else {})
     (root / "acme_l10n.es" / "acme_x").mkdir(parents=True)
     (root / "acme_l10n.es" / "acme_x" / "__manifest__.py").write_text("{}")
+    # OCA's, in the client's own repository.
+    (root / "custom" / "web_responsive").mkdir()
+    (root / "custom" / "web_responsive" / "__manifest__.py").write_text("{'website': 'https://github.com/OCA/web'}")
     wi.classify_archive(env)
     files = _files(written[0])
     record = it.parse_intake(files[str(env.intake_file)])
@@ -89,7 +94,15 @@ def test_classifying_the_archive_records_the_clients_dirs_and_what_is_off(env, m
     missing = next(f for f in ledger.findings if f.id == "intake-installed-without-code")
     assert missing.evidence == {"modules": ["lost"]}  # the legacy manifest was found
     assert all(f.audience == "internal" for f in ledger.findings)
-    assert "partner_registry\toca" in files[str(env.findings_data_dir / "intake-installed.tsv")]
+    installed = files[str(env.findings_data_dir / "intake-installed.tsv")]
+    assert "partner_registry\toca" in installed
+    copied = next(f for f in ledger.findings if f.id == "intake-oca-copied")
+    assert copied.evidence == {"modules": {"web_responsive": "web"}}
+    env.findings_data_dir.mkdir(parents=True)
+    (env.findings_data_dir / "intake-installed.tsv").write_text(installed)
+    (env.findings_data_dir / "intake-repos.tsv").write_text(files[str(env.findings_data_dir / "intake-repos.tsv")])
+    origins = wi._installed_origins(env, record)
+    assert origins["web_responsive"] == ("oca", "web") and origins["acme_sale"][0] == "custom"
 
 
 def test_identifying_an_ocb_core_records_its_commit(env, monkeypatch, written):
@@ -334,19 +347,18 @@ def test_the_scan_reports_hits_and_refuses_with_a_broken_scanner(env, monkeypatc
 
 
 @pytest.mark.parametrize("present, severity", [(("ab/one", "cd/two"), "info"), (("ab/one",), "high"), ((), None)])
-def test_a_filestore_is_compared_with_the_attachments(env, monkeypatch, written, capsys, present, severity):
+def test_a_filestore_is_compared_with_the_attachments(env, monkeypatch, capsys, present, severity):
     store = env.data_dir / "filestore" / "ACME_original"
     for name in present:
         (store / name).parent.mkdir(parents=True, exist_ok=True)
         (store / name).write_text("x")
     monkeypatch.setattr(wi, "psql_rows", lambda *a, **k: [["ab/one"], ["cd/two"]])
-    _answers(monkeypatch, "ACME")
-    wi._check_filestore(env, env.intake, store)
+    found, tables = wi._filestore_findings(env, "ACME_original", store)
     if severity is None:
-        assert not written and "another database's" in capsys.readouterr().out
+        assert not found and "another database's" in capsys.readouterr().out
         return
-    ledger = fl.parse_ledger(_files(written[0])[str(env.findings_ledger)])
-    assert [(f.id, f.severity) for f in ledger.findings] == [("intake-filestore", severity)]
+    assert [(f["id"], f["severity"]) for f in found] == [("intake-filestore", severity)]
+    assert len(tables["intake-files-missing.tsv"]) == 1 + 2 - len(present)
 
 
 def test_a_ledger_changed_while_the_plan_waited_is_not_written_over(env, monkeypatch, tmp_path):
@@ -365,3 +377,56 @@ def test_a_ledger_changed_while_the_plan_waited_is_not_written_over(env, monkeyp
     assert not applied
     monkeypatch.setattr(common, "ask_bool", lambda *a: True)
     assert common.apply_if_confirmed(["x"], tmp_path, (ledger, "someone else's")) and applied
+
+
+def _odoo_zip(path, version="12.0"):
+    name = "a" * 40
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("dump.sql", "--\n-- PostgreSQL database dump\n--\n")
+        archive.writestr("manifest.json", json.dumps({"major_version": version}))
+        archive.writestr(f"filestore/{name[:2]}/{name}", b"x")
+    return path
+
+
+def test_odoos_zip_becomes_a_reference_with_its_files_and_a_dump_for_the_driver(env, monkeypatch, tmp_path, capsys):
+    plans = []
+    stored = env.data_dir / "filestore" / "acme_original" / "aa" / ("a" * 40)
+
+    def apply(commands, *read):
+        plans.append(commands)
+        stored.parent.mkdir(parents=True, exist_ok=True)
+        stored.write_text("x")
+        return True
+    monkeypatch.setattr(wi, "apply_if_confirmed", apply)
+    monkeypatch.setattr(wi, "_database_exists", lambda *a: False)
+    monkeypatch.setattr(wi, "psql_scalar", lambda sql, *a: "13.0.1.3" if "latest_version" in sql else "310")
+    monkeypatch.setattr(wi, "psql_rows", lambda *a, **k: [["aa/" + "a" * 40]])
+    env.findings_data_dir.mkdir(parents=True)
+    planners.intake_restore_stderr(env).write_text(
+        "psql:<stdin>:9: ERROR:  relation \"x\" does not exist\n"
+        "psql:<stdin>:1: error: backslash commands are restricted; only \\\\unrestrict is allowed\n" * 2)
+    _answers(monkeypatch, str(_odoo_zip(tmp_path / "acme.v2.zip")), "acme_original", "ACME")
+    wi.restore_dump(env)
+    restore = " ".join(c.command for c in plans[0])
+    assert "pg_restore" not in restore and "restrict" in restore
+    assert f"files {tmp_path / 'acme.v2.zip'} {env.data_dir / 'filestore' / 'acme_original'}" in restore
+    assert "pg_dump" in plans[0][-1].command and str(env.root / "acme_original.dump") in plans[0][-1].command
+    ledger = fl.parse_ledger(_files(plans[1])[str(env.findings_ledger)])
+    assert {f.id: f.severity for f in ledger.findings} == {
+        "intake-restore": "info", "intake-restore-commands": "high", "intake-version": "high",
+        "intake-restore-unknown-1": "high", "intake-restore-unknown-2": "high", "intake-filestore": "info"}
+    assert "run_migration.sh" in capsys.readouterr().out
+
+
+def test_a_zip_of_another_version_is_refused_before_anything_runs(env, monkeypatch, tmp_path, written, capsys):
+    _answers(monkeypatch, str(_odoo_zip(tmp_path / "acme.zip", "17.0")))
+    wi.restore_dump(env)
+    assert not written and "17.0" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("website, repo", [
+    ("https://github.com/OCA/server-tools", "server-tools"), ("https://github.com/OCA/web/", "web"),
+    ("https://github.com/acme/web", ""), ("https://www.acme.example", ""), (None, "")])
+def test_oca_modules_name_their_repository(website, repo):
+    assert it.manifest_oca_repo(repr({"name": "x", "website": website})) == repo
+    assert it.manifest_oca_repo("{broken") == ""

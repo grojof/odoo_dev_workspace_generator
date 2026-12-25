@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format is based on
   its filestore. Odoo does not see the database until nothing in it can act on the outside.
 - **Remove an OCA repository, delete a database with its files, and delete a workspace**, from the menu. A workspace
   with work that was not pushed is not deleted.
+- **A migration takes in Odoo's zip and plain SQL**, not only `pg_dump -Fc`, with the filestore of the zip.
+- **OCA modules copied into the client's repository, or sent without `.git`, are known as OCA's** when a client's copy is
+  taken in. They were listed as custom code to port.
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed

@@ -1674,8 +1674,17 @@ def intake_restore_stderr(env: MigrationEnv) -> Path:
     return env.findings_data_dir / "intake-restore.stderr"
 
 
-def plan_intake_restore(env: MigrationEnv, dump: Path, reference: str) -> list[Command]:
-    """Restore a client dump into a new reference database, keeping every error.
+def driver_dump(env: MigrationEnv, reference: str) -> Path:
+    """The dump of a reference that the driver takes, when the client's was in another format."""
+    return env.root / f"{reference}.dump"
+
+
+def plan_intake_restore(env: MigrationEnv, dump: Path, reference: str, kind: str = backup.CUSTOM,
+                        files: bool = False) -> list[Command]:
+    """Restore a client's backup into a new reference database, keeping every error.
+
+    One that is not ``pg_dump -Fc`` is written again as such, from the reference: the driver takes no other.
+    ``files``: the attached files come inside.
 
     ``--no-owner --no-acl``: the client's roles are not this host's. The errors go
     to a file and do not stop the plan — ``pg_restore`` exits non-zero for any
@@ -1689,6 +1698,7 @@ def plan_intake_restore(env: MigrationEnv, dump: Path, reference: str) -> list[C
     if not DB_NAME_RE.fullmatch(reference):
         raise ValueError(tf("Invalid database name: {}", reference))
     stderr = intake_restore_stderr(env)
+    again, filestore = driver_dump(env, reference), env.data_dir / "filestore" / reference
     q = shlex.quote
     undo = f"dropdb {_pg(env)} --force {q(reference)}"
     return [
@@ -1697,7 +1707,12 @@ def plan_intake_restore(env: MigrationEnv, dump: Path, reference: str) -> list[C
         Command(tf("Create database {}", reference),
                 f"createdb {_pg(env)} -T template0 -E UTF8 {q(reference)}"),
         Command(tf("Restore {} into {} (errors kept in {})", str(dump), reference, str(stderr)),
-                _pg_restore(_pg(env), dump, reference, stderr, undo)),
+                (_pg_restore if kind == backup.CUSTOM else _psql_restore)(_pg(env), dump, reference, stderr, undo)),
+        *([Command(tf("Put its attached files in {}", str(filestore)),
+                   f"python3 -I {q(backup.__file__)} files {q(str(dump))} {q(str(filestore))}")] if files else []),
+        *([Command(tf("Write {}, which the driver takes", str(again)),
+                   f"pg_dump {_pg(env)} -Fc -f {q(f'{again}.tmp')} {q(reference)} && mv -f {q(f'{again}.tmp')} "
+                   f"{q(str(again))}")] if kind != backup.CUSTOM else []),
     ]
 
 

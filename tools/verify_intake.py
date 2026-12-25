@@ -29,6 +29,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -36,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from verify_mail_capture import Cluster, _bindir  # noqa: E402
 
-from odoo_dwg import intake, planners, system  # noqa: E402
+from odoo_dwg import backup, intake, planners, system  # noqa: E402
 from odoo_dwg.models import MigrationEnv  # noqa: E402
 
 SOURCE_DB = """
@@ -334,6 +335,26 @@ def main() -> int:
             check("a restore cut short fails, and removes what it had created",
                   run.returncode != 0 and "ACME_cut is removed" in run.stderr
                   and cluster.sql("SELECT 1", "ACME_cut").returncode != 0, run.stderr)
+
+            # --- Odoo's own zip: the same rows, its files, and a dump for the driver ---------
+            packed = root / "client.zip"
+            stored = "ab/" + "ab" * 20
+            with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("dump.sql", _bash("pg_dump src", pg).stdout)
+                archive.writestr("manifest.json", '{"major_version": "12.0"}')
+                archive.writestr(f"filestore/{stored}", "attachment")
+            copy = backup.read_backup(packed)
+            for command in planners.plan_intake_restore(env, packed, "ACME_zip", copy.kind, copy.files):
+                run = _bash(command.command, pg)
+                check(f"zip plan: {command.description}", run.returncode == 0, run.stderr)
+            check("the zip gives the same tables and rows, and its files",
+                  cluster.value(intake.RELATIONS_SQL, "ACME_zip") == cluster.value(intake.RELATIONS_SQL, "src")
+                  and cluster.value("SELECT count(*) FROM res_partner", "ACME_zip")
+                  == cluster.value("SELECT count(*) FROM res_partner", "src")
+                  and (env.data_dir / "filestore" / "ACME_zip" / stored).is_file())
+            again = planners.driver_dump(env, "ACME_zip")
+            check("and a dump in the format the driver takes, with the same tables",
+                  intake.relations_in_toc(_bash(f"pg_restore -l {again}", pg).stdout) == intake.relations_in_toc(listing))
 
             # --- the scheduled jobs past their call ----------------------------------------
             # Odoo stores the call in UTC, whatever the server's zone: here, two hours ahead of it.

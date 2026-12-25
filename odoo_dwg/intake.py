@@ -478,17 +478,29 @@ PIP_NAMES: dict[str, str] = {
 }
 
 
-def manifest_python_imports(text: str) -> list[str] | None:
-    """The Python imports a manifest declares, or None when it cannot be read.
-
-    A manifest is a dict literal, read with ``ast.literal_eval`` — never executed."""
+def read_manifest(text: str) -> dict | None:
+    """A manifest, or None when it cannot be read. It is a dict literal, read with ``ast.literal_eval``:
+    never executed."""
     import ast
 
     try:
         manifest = ast.literal_eval(text)
     except (ValueError, SyntaxError, MemoryError, RecursionError):
         return None
-    if not isinstance(manifest, dict):
+    return manifest if isinstance(manifest, dict) else None
+
+
+def manifest_oca_repo(text: str) -> str:
+    """The OCA repository a manifest names as its website, as OCA requires; an empty text if none."""
+    website = str((read_manifest(text) or {}).get("website", ""))
+    match = re.match(r"https?://(?:www\.)?github\.com/OCA/([A-Za-z0-9._-]+?)/?$", website.strip(), re.IGNORECASE)
+    return match.group(1) if match else ""
+
+
+def manifest_python_imports(text: str) -> list[str] | None:
+    """The Python imports a manifest declares, or None when it cannot be read."""
+    manifest = read_manifest(text)
+    if manifest is None:
         return None
     external = manifest.get("external_dependencies") or {}
     names = external.get("python", []) if isinstance(external, dict) else []
