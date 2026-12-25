@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format is based on
 - **A migration takes in Odoo's zip and plain SQL**, not only `pg_dump -Fc`, with the filestore of the zip.
 - **OCA modules copied into the client's repository, or sent without `.git`, are known as OCA's** when a client's copy is
   taken in. They were listed as custom code to port.
+- **The migration driver warns when the cutover runs other code than the rehearsal**, refuses a second run of the same
+  environment, and says before it starts if the disk may not hold the checkpoints. **Generate again the environments of
+  migrations under way.**
 - **Check what the client's modules need**: the modules and Python libraries the workspace does not have, all at once.
 
 ### Fixed
