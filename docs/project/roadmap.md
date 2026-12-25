@@ -4,12 +4,20 @@ title: "Roadmap and backlog"
 description: "Phased delivery plan and the parked backlog for the Odoo dev/migration workspace generator."
 tags: [roadmap, backlog, project]
 audience: [contributor]
-updated: 2026-10-08
+updated: 2026-12-25
 ---
 
 # Roadmap
 
-**Released: v0.3.1 (2026-10-09).** F0–F3 are complete; see [`CHANGELOG.md`](../../CHANGELOG.md).
+**Released: v0.4.0 (2026-12-25).** F0–F3 are complete; see [`CHANGELOG.md`](../../CHANGELOG.md).
+
+**0.4.0** comes from a full review of the tool, with a 12 → 18 rehearsal on invented data and chains from every version
+from 15.0 on:
+- **safety:** a neutralised copy could still charge cards or register in Peppol, and secrets were readable by the read-only role;
+- **silent damage:** tax grids, closed periods, average costs and settings that a migration changed or lost without a word;
+- **chains that stopped:** to 19.0, from 15.0 to 17.0, with several companies, or without Accounting or Inventory;
+- **workspaces:** OCB, Odoo 20.0, the client's and OCA's repositories, a client's copy restored neutralised, and deleting what is no longer needed;
+- **the intake:** Odoo's zip and plain SQL, and the OCA modules copied into a client's repository.
 
 **0.3.1** fixes two things a rehearsal of the WSL guide on a second machine found: the tool now uses the
 host's own PostgreSQL cluster on whatever port it has, and a workspace's README starts Odoo.

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 ### Added
 - **Add a client's repository to a workspace** from the menu: each version on its branch, with its submodules.
 - **Add OCA repositories to a workspace** from the menu.
@@ -1393,7 +1395,8 @@ First release.
   marker and the venvs planner skips on the marker (not the venv directory), rebuilding half-built
   venvs with `uv venv --clear` instead of silently skipping them.
 
-[Unreleased]: https://github.com/grojof/odoo_dev_workspace_generator/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/grojof/odoo_dev_workspace_generator/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/grojof/odoo_dev_workspace_generator/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/grojof/odoo_dev_workspace_generator/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/grojof/odoo_dev_workspace_generator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/grojof/odoo_dev_workspace_generator/compare/v0.1.0...v0.2.0
