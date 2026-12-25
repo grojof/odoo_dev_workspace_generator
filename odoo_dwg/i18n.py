@@ -1227,10 +1227,9 @@ _ES: dict[str, str] = {
         'quedar vacíos.',
     'Bank statement lines stored as reconciled with a line still in suspense':
         'Líneas de extracto guardadas como conciliadas con un apunte aún en la cuenta transitoria',
-    "The driver's 14.0 repair recomputes them; a database migrated without it needs the same "
+    "OpenUpgrade sets them right since OCA/OpenUpgrade#6005. A database migrated before that needs the same "
     'recompute.':
-        'La reparación del driver tras la 14.0 las recalcula; una base migrada sin ella necesita '
-        'el mismo recálculo.',
+        'OpenUpgrade las deja bien desde OCA/OpenUpgrade#6005. Una base migrada antes necesita el mismo recálculo.',
     'Saved filters and exports naming fields the database lacks':
         'Filtros y exportaciones guardados que nombran campos que la base no tiene',
     "The migration keeps them, but Odoo fails on them. Rewrite each to the target's field, or "

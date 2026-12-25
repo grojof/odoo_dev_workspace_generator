@@ -198,8 +198,8 @@ same for every client migrating between the same two versions. Making it once pe
 for no reason.
 
 The system SHALL let the operator record such a decision in a file they own, keyed by the module and the
-source → target pair, holding what was decided and why. Coverage SHALL apply a recorded decision to the
-module it names, and SHALL report what is still **undecided** as its own class, distinct from what is
+source → target pair, holding what was decided and why. Coverage, in the preflight and in the driver, SHALL
+apply a recorded decision to the module it names, only for its own pair, and SHALL report what is still **undecided** as its own class, distinct from what is
 missing.
 
 A decision SHALL NOT be believed over the sources. Each SHALL carry the evidence it was made against, and
@@ -210,6 +210,11 @@ the question is asked, and SHALL NOT be recorded as facts in this tool or in the
 
 The file SHALL be readable and writable by hand, since it is the operator's record and is carried between
 clients.
+
+#### Scenario: One file for several chains
+
+- **WHEN** the file drops a module from 12.0 to 19.0, and the chain goes from 12.0 to 18.0
+- **THEN** the driver does not apply it, and stops if the module has no code
 
 #### Scenario: A decision made for one client serves the next
 
