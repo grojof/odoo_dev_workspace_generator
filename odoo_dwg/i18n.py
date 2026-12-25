@@ -832,7 +832,11 @@ _ES: dict[str, str] = {
     "Intake recorded: {}": "Recepción anotada: {}",
     "No intake yet: restore the client's dump first.":
         "Todavía no hay recepción: restaura primero el dump del cliente.",
-    "Client dump (pg_dump -Fc)": "Dump del cliente (pg_dump -Fc)",
+    "The backup is of Odoo {}, and this migration starts at {}.": "La copia es de Odoo {}, y esta migración empieza en {}.",
+    "The database is of Odoo {}, and this migration starts at {}.": "La base es de Odoo {}, y esta migración empieza en {}.",
+    "When the intake is done, generate the environment, which then knows this filestore, and run: bash {} {}":
+        "Al terminar la entrada, genera el entorno, que ya conocerá este filestore, y ejecuta: bash {} {}",
+    "Write {}, which the driver takes": "Escribir {}, que es lo que admite el conductor",
     "Database {} exists (or cannot be checked); it is not replaced.":
         "La base de datos {} existe (o no se puede comprobar); no se sustituye.",
     "{} tables and views restored of {} in the dump: the reference may be incomplete.":

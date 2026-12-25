@@ -39,8 +39,9 @@ repository to add (`account_statement_base (16.0): OCA has it in account-reconci
 
 ## Running the migration
 
-The driver **works on a copy, never production**. Take a custom-format dump of the source database (plain
-SQL dumps are rejected), copy its filestore, and hand the dump to the driver:
+The driver **works on a copy, never production**. It takes a custom-format dump. If the client gave you Odoo's zip or
+plain SQL, [the intake](intake.md) restores it, puts the filestore in place and writes that dump. If you can reach the
+source host, take the dump, copy its filestore, and hand the dump to the driver:
 
 ```bash
 # On the source host — custom format (-Fc) is required:
