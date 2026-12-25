@@ -1934,6 +1934,13 @@ def render_migration_constraints(version: str) -> str | None:
     )
 
 
+def _step_repositories(env: MigrationEnv, version: str) -> str:
+    """The clones one step runs: Odoo (up to 13.0, inside OpenUpgrade's), OpenUpgrade and OCA's."""
+    odoo = [] if env.uses_legacy_layout(version) else [env.odoo_clone_dir(version)]
+    clones = [*odoo, env.openupgrade_clone_dir(version), *(env.oca_clone_dir(repo, version) for repo in env.oca_repos)]
+    return " ".join(shlex.quote(str(path)) for path in clones)
+
+
 def _render_preflight_host(env: MigrationEnv) -> str:
     """Bash host-scope preflight: chain tools, PostgreSQL, dump integrity. The
     bash mirror of ``preflight.gather_host_facts`` (see design: the driver must
@@ -1948,6 +1955,11 @@ def _render_preflight_host(env: MigrationEnv) -> str:
         '  psql -X -tAc "SELECT 1" postgres >/dev/null 2>&1 || fail "PostgreSQL not reachable as $PGUSER@$PGHOST:$PGPORT"',
         '  [ -r "$SRC_DUMP" ] || fail "source dump not readable: $SRC_DUMP"',
         '  pg_restore --list "$SRC_DUMP" >/dev/null 2>&1 || fail "pg_restore cannot list $SRC_DUMP — a custom-format dump (pg_dump -Fc) is required"',
+        # A checkpoint takes about what the source dump does: the source's, one per step, and the modules stage's.
+        "  local need free",
+        f'  need=$(( $(stat -L -c %s "$SRC_DUMP") * {len(env.chain()) + 2} / 1048576 ))',
+        """  free=$(df -Pm "$CK" | awk 'NR == 2 {print $4}')""",
+        '  [ "$free" -ge "$need" ] || echo "[warn] the checkpoints may take $need MB, and $CK has $free MB free" >&2',
         '  echo "[preflight] host checks passed"',
         "}",
     ]
@@ -2336,6 +2348,24 @@ has_table() {{
   [ "$found" = t ]
 }}
 
+# Two runs at once would write the same database and the same checkpoints. Each command of the driver
+# holds this too, so an Odoo that outlives it still counts as a run.
+exec 9< "$LOGS"
+flock -n 9 || fail "another run of this environment is under way, or its Odoo has not ended yet"
+
+# Which commit of each repository a step runs. The cutover should run what the rehearsal ran, and the
+# clones are shared: refreshing them for another client changes them here.
+step_code() {{
+  local version="$1" dir; shift
+  for dir in "$@"; do
+    printf '%s\t%s\n' "$(git -C "$dir" rev-parse HEAD 2>/dev/null || echo unknown)" "$dir"
+  done > "$LOGS/$version.code.tmp"
+  if [ -f "$LOGS/$version.code" ] && ! cmp -s "$LOGS/$version.code" "$LOGS/$version.code.tmp"; then
+    echo "[warn] $version: this is not the code of the last run that ended this step (< then, > now):" >&2
+    diff "$LOGS/$version.code" "$LOGS/$version.code.tmp" | grep '^[<>]' >&2 || true
+  fi
+}}
+
 {_render_preflight_host(env)}
 
 {_render_preflight_db(env)}
@@ -2492,7 +2522,8 @@ if have_ck "{version}"; then
 else
   echo "[step] upgrading to {version} ({layout})"
   mark "{version}" start
-{_render_step_preconditions(env, version)}  step_hook "{version}" pre
+{_render_step_preconditions(env, version)}  step_code "{version}" {_step_repositories(env, version)}
+  step_hook "{version}" pre
 {_render_company_contacts(env, version)}{_render_facturae_rename(env, version)}  code=0
   {_native_step_command(env, version)} || code=$?
   # `|| code=$?`, not `if ! cmd; then code=$?`: inside the negation `$?` is the
@@ -2505,6 +2536,7 @@ else
   step_hook "{version}" post
 {_render_skipped_modules_check(env, version)}{_render_source_taxes_repair(env, version)}{_render_group_tax_accounts_repair(env, version)}{_render_step_repair(env, version)}{_render_declarations_repair(env, version)}{_render_grouped_items_repair(env, version)}{_render_payments_repair(env, version)}{_render_valuation_alignment(env, version)}{_render_tax_grids_refresh(env, version)}{_render_source_config_restore(env, version)}{_render_menu_refs_restore(env, version)}{_render_saved_paths_rewrite(env, version)}{_render_module_states_repair(env, version)}  neutralise "{version}"
   checkpoint "{version}"
+  mv "$LOGS/{version}.code.tmp" "$LOGS/{version}.code"
   mark "{version}" ok
 fi"""
         )

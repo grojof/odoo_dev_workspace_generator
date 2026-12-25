@@ -197,6 +197,40 @@ def main() -> int:
             print("\nFAILED: the first run left no checkpoints — the cases below need them.")
             return 1
 
+        # The cutover on other code than the rehearsal: the clones are shared, and somebody refreshed one.
+        fork = Path(env.openupgrade_clone_dir(TARGET))
+        for command in ("init -q", "-c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one"):
+            subprocess.run(["git", "-C", fork, *command.split()], check=True)
+        shutil.rmtree(env.checkpoints_dir)
+        again = _run(root, script)
+        check("a step on other code than its last run says which repository, then and now",
+              again.returncode == 0 and "[warn] 18.0: this is not the code" in again.stderr
+              and again.stderr.count(str(fork)) == 2 and "[warn] 17.0" not in again.stderr, again.stderr)
+        shutil.rmtree(env.checkpoints_dir)
+        same = _run(root, script)
+        check("and on the same code it says nothing", same.returncode == 0 and "not the code" not in same.stderr,
+              same.stderr)
+
+        # Two at once.
+        steps_log = Path(env.logs_dir) / "steps.tsv"
+        before = steps_log.read_text()
+        with subprocess.Popen(["bash", "-c", 'exec 9< "$0"; flock 9; exec sleep 30', env.logs_dir]) as other:
+            time.sleep(0.3)
+            second = _run(root, script)
+            other.kill()
+        check("a second run of the environment is refused, and leaves no trace", second.returncode == 1
+              and "another run of this environment" in second.stderr and steps_log.read_text() == before, second.stderr)
+
+        # A disk without room for the checkpoints.
+        _stub(root / "bin" / "df", "printf 'Filesystem 1M-blocks Used Available\\nx 9 9 0\\n'")
+        with (root / "source.dump").open("ab") as dump:
+            dump.truncate(1 << 20)
+        shutil.rmtree(env.checkpoints_dir)
+        tight = _run(root, script)
+        check("too little space is said before the first step, with both figures",
+              "may take 4 MB" in tight.stderr and "has 0 MB free" in tight.stderr, tight.stderr)
+        (root / "bin" / "df").unlink()
+
         # Resume: the last step's checkpoint is gone, the ones before it are not.
         (Path(env.checkpoints_dir) / f"{TARGET}.dump").unlink()
         resumed = _run(root, script)

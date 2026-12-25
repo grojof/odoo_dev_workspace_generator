@@ -21,7 +21,7 @@ plus the whole database scope:
 
 | Scope | Checks |
 |-------|--------|
-| Host | `uv` (every step's interpreter); PostgreSQL reachable + dev role; the dump exists and `pg_restore --list` parses it (which also enforces the required custom format, `pg_dump -Fc` — plain SQL dumps are rejected); addons layout present |
+| Host | `uv` (every step's interpreter); PostgreSQL reachable + dev role; the dump exists and `pg_restore --list` parses it (which also enforces the required custom format, `pg_dump -Fc` — plain SQL dumps are rejected); addons layout present. The driver also warns if the disk may not hold the checkpoints |
 | Database | actual source version from `ir_module_module` (`base`) vs. the declared source; installed-module list; **per-step coverage** — every installed module must resolve in every step's `addons_path`, and each miss names the exact directory to fill |
 
 The database scope needs a live database: name an already-restored one in the menu action, or let the
@@ -65,6 +65,13 @@ naming the check. A `[fail]` line is the driver's own abort: a checkpoint that c
 whose `odoo-bin` failed (it names the step's log file), a step whose OpenUpgrade code is not on disk — Odoo
 would migrate nothing and say nothing in that case, so the driver checks before running it — or checkpoints
 that came from a different source dump.
+
+**Rehearse and cut over on the same code.** The clones of Odoo, OpenUpgrade and OCA are shared by all your migrations. After
+each step the driver keeps the commits it ran in `logs/<version>.code`. If the next run finds others, it warns before the
+step: `[warn] 18.0: this is not the code of the last run that ended this step`, with the commit of then and the one of now.
+To go back to the rehearsed one: `git -C <repository> fetch --depth 1 origin <commit> && git -C <repository> checkout <commit>`.
+
+Only one run at a time works on an environment: a second one is refused.
 
 Each step of the chain, as the generated `run_migration.sh` runs it:
 
