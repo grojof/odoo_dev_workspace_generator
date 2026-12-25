@@ -1,9 +1,8 @@
 name: checks
 
+# Not on main: a pull request can only be merged when it is up to date with it, so these ran on the same code.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
