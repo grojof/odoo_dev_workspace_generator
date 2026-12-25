@@ -327,7 +327,7 @@ def required_result(rows: list[list[str]], candidates: list[Candidate] | None = 
 
 # --- statement lines, from 14.0 -----------------------------------------------------------
 
-#: ``line, journal, date``: the lines the 14.0 repair recomputes.
+#: ``line, journal, date``: the lines OCA/OpenUpgrade#6005 recomputes.
 STALE_RECONCILED_SQL = (f"SELECT l.id, j.code, m.date {STALE_RECONCILED_LINES_FROM} "
                         "ORDER BY m.date, l.id")
 

@@ -278,7 +278,7 @@ def test_the_driver_tells_them_apart_too(tmp_path, monkeypatch):
     for version in env.chain():
         sources = " ".join(str(path) for path in env.coverage_dirs(version))
         ran = subprocess.run(
-            ["bash", "-c", templates._render_coverage_helper() + f"\ncoverage_step {version} "
+            ["bash", "-c", templates._render_coverage_helper(env) + f"\ncoverage_step {version} "
              f"{preflight.apriori_path(env, version)} custom none.json {sources}"],
             capture_output=True, text=True, env={**os.environ, "ODWG_MODULES_TSV": modules})
         assert ran.returncode == 0, ran.stderr

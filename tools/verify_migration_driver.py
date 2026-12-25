@@ -445,6 +445,13 @@ def main() -> int:
             )]),
             encoding="utf-8",
         )
+        ours = Path(env.decisions_file).read_text(encoding="utf-8")
+        Path(env.decisions_file).write_text(ours.replace(f'"{TARGET}"', '"19.0"'), encoding="utf-8")
+        other = _run(root, script)
+        check("a decision for another pair of versions does not count",
+              other.returncode != 0 and "acme_orphan" in other.stderr and "as you recorded" not in other.stderr,
+              other.stderr)
+        Path(env.decisions_file).write_text(ours, encoding="utf-8")
         decided = _run(root, script)
         check(
             "a recorded decision lets the run past a module nobody supplies",
@@ -522,7 +529,7 @@ def main() -> int:
             unported.stdout + unported.stderr,
         )
         env.decisions_file.write_text(decisions_to_json([ModuleDecision(
-            "acme_unported", "dropped", SOURCE, TARGET, "nobody ported it")]), encoding="utf-8")
+            "acme_unported", SOURCE, TARGET, "dropped", "nobody ported it")]), encoding="utf-8")
         (root / "pending").write_text("acme_unported\nacme_gone\n", encoding="utf-8")
         for version in env.chain():
             (Path(env.addons_custom_dir(version)) / "acme_unported" / "__manifest__.py").write_text(
@@ -787,6 +794,8 @@ def main() -> int:
               ok.returncode == 0 and "--max-cron-threads=0" in argv
               and "--http-interface=127.0.0.1" in argv and "-d acme_copy" in argv,
               f"{argv}\n{ok.stderr[-300:]}")
+        check("without an intake it looks for the attachments where the steps do, in Odoo's own directory",
+              "--data-dir" not in argv and "data_dir" not in templates.render_migration_conf(env, TARGET), argv)
         check("open_for_testing refuses a version outside the chain and a bad database name",
               open_("11.0", "acme_copy").returncode != 0
               and open_(TARGET, "x;rm -rf /").returncode != 0)

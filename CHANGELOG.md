@@ -137,6 +137,11 @@ All notable changes to this project are documented here. The format is based on
 - **A read-only command that is interrupted or fails exits 2**, "could not tell". It exited 0, clean, or 1, found something.
 - **Deprecation notices and counts of errors of a step that ends well are shown**, as the documentation said.
 
+- **A database migrated without an intake opens with its attachments.** `open_for_testing.sh` looked for them in the
+  environment, and the steps leave them in Odoo's own directory. **Generate the environment again.**
+- **The migration driver only applies the decisions of its own pair of versions.** With one `decisions.json` for several
+  chains, a module dropped in one could pass in another.
+
 ### Security
 - **A neutralised copy no longer registers in the real Peppol network.** Without its mode parameter, which is the
   normal case, Odoo 17.0 and later work in production. Neutralising only changed the parameter when it was there. It

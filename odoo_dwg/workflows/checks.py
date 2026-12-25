@@ -112,7 +112,7 @@ _AUDIT_TEXT = {
         "Fill them on the working copy as a data correction, or record why they may stay empty."),
     "statement-lines-reconciled": (
         "Bank statement lines stored as reconciled with a line still in suspense",
-        "The driver's 14.0 repair recomputes them; a database migrated without it needs the same "
+        "OpenUpgrade sets them right since OCA/OpenUpgrade#6005. A database migrated before that needs the same "
         "recompute."),
     "saved-field-paths": (
         "Saved filters and exports naming fields the database lacks",
