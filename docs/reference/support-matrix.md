@@ -4,7 +4,7 @@ title: "Support matrix"
 description: "What odoo_dwg supports — hosts, Python per Odoo version, PostgreSQL — with the source behind every bound and how to re-verify it."
 tags: [support-matrix, python, postgresql, hosts]
 audience: [developer, contributor]
-updated: 2026-09-20
+updated: 2026-12-25
 ---
 
 # Support matrix
@@ -14,8 +14,7 @@ This page is the authority on what the tool supports. The same facts live in cod
 `provision check`, workspace generation, migration environments, the generated per-workspace README — reads
 from rather than restating. Change a bound there and here together; nowhere else states one.
 
-Every bound below carries its **evidence tier**, because only one Odoo version states a Python *maximum*
-outright:
+Every bound below carries its **evidence tier**, because not every Odoo version states a Python *maximum*:
 
 | Tier | Meaning |
 |---|---|
@@ -166,7 +165,7 @@ The path changed twice across the supported range, so it must be resolved per ve
 |---|---|
 | 12.0, 13.0 | `/documentation/<v>/setup/install.html` |
 | 14.0 | `/documentation/<v>/administration/install/source.html` |
-| 15.0 – 19.0 | `/documentation/<v>/administration/on_premise/source.html` |
+| 15.0 – 20.0 | `/documentation/<v>/administration/on_premise/source.html` |
 
 ### Traps, all of them hit while producing this page
 

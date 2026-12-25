@@ -4,7 +4,7 @@ title: "Migrating a database (OpenUpgrade 12 → 19)"
 description: "Generate an OpenUpgrade migration environment and run the checkpointing driver."
 tags: [migration, openupgrade, overview]
 audience: [developer]
-updated: 2026-09-25
+updated: 2026-12-25
 ---
 
 # Migrating a database (OpenUpgrade 12 → 19)
@@ -23,20 +23,22 @@ In the order a migration is done. Generate the environment, take in the client c
 so that the core and the OCA repositories follow what the intake found.
 
 1. [The migration environment](environment.md): what is generated, where code comes from, keeping the work.
-2. [Taking in a client copy](intake.md): the client's dump, add-ons and configuration, audited before the chain.
+2. [Taking in a client copy](intake.md): the client's backup, add-ons and configuration, audited before the chain.
 3. [Working on a copy of production](production-copies.md): neutralising it, and keeping it from the outside.
-4. [Running a migration](running.md): preflight, the driver, hooks, repairs, following a run, the report.
-5. [Rehearsing a migration](rehearsing.md): on demo data before there is a client, and against a module built
-   to break.
-6. [Checks and findings](checks-findings.md): `migrate audit`, and the findings ledger with the client's decisions.
+4. [Modules without code, or with new names](modules.md): what to do with each one that does not carry over.
+5. [Running a migration](running.md): preflight, the driver, resuming, hooks, following a run, the report.
+6. [What the driver repairs](repairs.md): what each step leaves wrong, and what is left for you.
+7. [Checks and findings](checks-findings.md): `migrate audit`, and the findings with the client's decisions.
+
+Before there is a client, or to try the tool: [rehearsing a migration](rehearsing.md) on Odoo's demo data.
 
 ## Cleaning up
 
 **Clean a migration environment** removes an environment directory (venvs, configs, checkpoints, logs,
-requirements, driver) after a preview and the phrase `DELETE`. Use it to retest from scratch. The findings
-ledger goes with it, and the confirmation says so: copy `findings/` first if you still need the client's
-decisions. Removing the shared `.repos` clone cache is a separate opt-in, because it serves every
-environment.
+requirements, driver) after a preview and the phrase `DELETE`. Use it to retest from scratch. **Everything in it goes**,
+the client's filestore, the dump and your work included. Before, copy what you still need: `findings/`, `decisions.json` and
+`hooks/`, and [promote the modules you reviewed](environment.md#keeping-the-work-rehearse-many-times-run-once). Removing the
+shared `.repos` clone cache is a separate opt-in, because it serves every environment.
 
 The working database is never touched. Drop it yourself for a fully clean run:
 `dropdb -h 127.0.0.1 -U odoo migration_13_to_18` (named after the chain; `-h` and `-U` because the

@@ -4,7 +4,7 @@ title: "Workspace profile reference"
 description: "The JSON profile fields that describe an odoo_dwg workspace."
 tags: [workspace, profile, configuration]
 audience: [developer]
-updated: 2026-09-20
+updated: 2026-12-25
 ---
 
 # Workspace profile reference
@@ -21,7 +21,7 @@ fails is reported with its field, and nothing is planned.
 | `versions` | string[] | `["18.0"]` | Odoo versions to host. At least one; each must be exactly one of the supported `"12.0"` … `"20.0"` (not `"18"`). Deduplicated and ordered by major. |
 | `http_port_base` | int | `8069` | HTTP port of the lowest-major instance; higher majors get `+step` each. An integer from 1 to 64000. |
 | `db_host` | string | `127.0.0.1` | PostgreSQL host written into each `odoo.conf`: a host name or an IP address. |
-| `db_port` | int | `5432` | PostgreSQL port: an integer from 1 to 65535. |
+| `db_port` | int | `5432` | PostgreSQL port: an integer from 1 to 65535. *New (quick)* sets this machine's own; in a profile you write, set it if `provision` shows another one. |
 | `db_user` | string | `odoo` | PostgreSQL role written into each `odoo.conf`: by default the shared development role that `provision apply` creates. Must match `^[a-z_][a-z0-9_]{0,62}$`. |
 | `core` | string | `odoo` | Odoo's code for every version: `odoo`, the official one, or `ocb`, [OCA's branch of it](layout.md#official-odoo-or-ocb). |
 | `oca_repos` | string[] | `[]` | OCA repository names (e.g. `"web"`, `"server-tools"`), cloned per version from `github.com/OCA/<repo>` and symlinked into `addons-oca/odoo<major>/`. Letters, digits, `.`, `_` and `-`, never `..`. Empty by default — no opinionated preset. |

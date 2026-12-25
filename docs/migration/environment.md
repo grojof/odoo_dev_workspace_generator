@@ -4,7 +4,7 @@ title: "The migration environment"
 description: "What a migration environment is made of: interpreters, generated files, OpenUpgrade layouts, coverage, add-ons, staging, git and decisions."
 tags: [migration, environment, interpreters, staging]
 audience: [developer]
-updated: 2026-09-25
+updated: 2026-12-25
 ---
 
 # The migration environment
@@ -12,71 +12,49 @@ updated: 2026-09-25
 What `python3 -m odoo_dwg migrate` generates, where each piece of code comes from, and how the work is
 kept between rehearsals. The flow as a whole is in [Migrating a database](README.md).
 
-## The interpreter problem (and how it is solved)
-
-Each step runs the *target* version's `odoo-bin`, under a Python matched to that version. On Ubuntu 24.04 the
-oldest interpreters are not natively installable. Measured on the WSL test box:
-
-| Odoo step | Python | How it runs |
-|-----------|--------|-------------|
-| 14 / 15 | 3.8 | **`uv` native** (uv's installable floor is 3.8) |
-| 16 / 17 | 3.10 | `uv` native |
-| 18 / 19 | 3.12 | `uv` native |
-| 13 | 3.8 | `uv` native (above its 3.6 floor; the branch installs and runs there) |
-| 12 | — | never executed: the chain restores it and migrates away from it |
-
-These interpreters are the **recommendations** the [support matrix](../reference/support-matrix.md) declares per version —
-what this project has built and run — not the only ones each version accepts. Before planning, the generate
-flow shows one row per chain step and lets you **pin any step** to a specific Python; the rest keep their
-recommendation. A pinned step's `overrides-<ver>.txt` repair follows the interpreter actually in use, and an
-out-of-range choice is stated (range, chosen version, evidence tier) before it is accepted. Every step can be
-pinned, including 13.
-
-**Every step runs natively**; the tool needs no container runtime. The Odoo 13 step used to run in the official
-`odoo:13.0` image, and that was a mistake worth recording: the image's `odoo.conf` sets
-`addons_path = /mnt/extra-addons`, so the mounted fork's `odoo-bin` loaded the *image's* add-ons and every
-add-on migration script was skipped while the step still reported success. Running it natively — and naming
-the add-ons path explicitly — fixes that.
-
-The 13 step needs two repairs the modern ones do not: `setuptools<58` as a **build** constraint (its
-`vatnumber==1.2` still calls `use_2to3`) and `setuptools<81` installed (Odoo ≤ 16 imports `pkg_resources`).
-Both are generated for you in `requirements/`.
-
 ## What is generated
 
-Under `~/odoo-migrations/<src>-to-<tgt>/`:
+In `~/odoo-migrations/<source>-to-<target>/`:
 
-- Per-version clones of `OCA/OpenUpgrade` (matching branch, shallow) in the shared `.repos/` cache. From
-  14.0 there is also a clone of the **chain core**, `odoo/odoo` (`.repos/odoo-<version>`) or `OCA/OCB`
-  (`.repos/ocb-<version>`). Up to 13.0 the OpenUpgrade branch is itself a full Odoo fork, so no separate
-  clone is made.
-- **Which core the steps from 14.0 run on.** Generation asks, and the default is the core the intake
-  identified: a client on OCB is migrated on OCB, and official Odoo is the default with no intake or with a
-  patched core. A regeneration offers what the generated steps already run, and says so when that is not
-  the client's core. It matters because every step installs the modules whose `auto_install` dependencies are
-  met, and OCB turns `auto_install` off for a list of them (17 at 18.0: `iap`, `sms`, `partner_autocomplete`,
-  `mail_bot`, `base_import_module`, `account_edi_ubl_cii`…). A client on OCB migrated on official Odoo ends
-  up with modules it never had, and they stay installed if the core is switched later. Otherwise the two
-  cores are the same code, module versions and schema, so switching a running database between them is a
-  code change, not a migration. The choice is recorded only in the step configs' `addons_path`, and every
-  later action reads it back from there. OpenUpgrade's own CI tests on `odoo/odoo` only; OCA tests its
-  modules on both.
-- A `uv` virtualenv per native version (matched interpreter + `requirements.txt` + `psycopg2-binary` +
-  `openupgradelib`). A per-version `requirements/overrides-<ver>.txt` is applied via
-  `uv pip install --overrides` to repair pins that no longer install: the 16.0/17.0 branches pin
-  `gevent==21.8.0` for Python 3.10 exactly, which has no cp310 wheel and whose sdist no longer compiles
-  under modern Cython — the overrides lift those steps to the branches' own 3.11 pins
-  (`gevent==22.10.2` + `greenlet==2.0.2`, validated on WSL). `openupgradelib` comes from its repository, as
-  OpenUpgrade installs it: the scripts call functions the release on PyPI does not have yet. An environment
-  created before gets it when you generate it again. `PyPDF2` is installed by `pip`, because `uv` 0.13 and later
-  cannot read the package of the version Odoo asks for. Each finished venv is stamped with a
-  `.odwg-ready` marker; a generation interrupted mid-install rebuilds that venv on the next run
-  (`uv venv --clear`) instead of skipping it half-built.
-- Per-version addons directories — `addons/odoo<major>/custom` and `addons/odoo<major>/oca` — threaded
-  into each step's `addons_path` ahead of OpenUpgrade and core (operator code wins module lookup).
-- A per-step `conf/odoo<major>.conf` whose `addons_path` composes custom → OCA → the OpenUpgrade
-  checkout → core.
-- `run_migration.sh` — the checkpointing driver, with a built-in preflight.
+| Path | Is |
+|---|---|
+| `addons/odoo<major>/custom`, `addons/odoo<major>/oca` | the client's and OCA's modules for each version. They win over Odoo's |
+| `conf/odoo<major>.conf` | each step's configuration, with the exact `addons_path` |
+| `requirements/` | the corrections to the Python packages that no longer install as Odoo asks for them |
+| `run_migration.sh` | [the driver](running.md), which runs the chain |
+| `neutralise.sql`, `neutralise_check.sql` | what the driver and `open_for_testing.sh` run so that a copy [cannot reach the outside](production-copies.md) |
+| `open_for_testing.sh` | [the way to open](production-copies.md#opening-a-migrated-database-for-testing) a database of this migration |
+| `checkpoints/`, `logs/` | a copy of the database after each step, and what each step said |
+
+The clones of Odoo, OpenUpgrade and OCA are in `~/odoo-migrations/.repos/`, shared by all migrations. Each version has its own
+virtualenv, made with `uv`. If generating stops half-way, generate again: it finishes what is missing.
+
+**Generate again** after an [intake](intake.md), and after updating `odoo_dwg`. Your modules, checkpoints and decisions stay,
+and a generated file that you had edited is kept as `<file>.bak-<date>`.
+
+## Python for each step
+
+Each step runs that version's Odoo with a Python that it accepts, which `uv` provides:
+
+| Step | Python |
+|---|---|
+| 13.0, 14.0, 15.0 | 3.8 |
+| 16.0, 17.0 | 3.10 |
+| 18.0, 19.0 | 3.12 |
+
+They are what this project has built and run. Generating shows them, and lets you choose another for any step; if it is out of what
+that version accepts, it says so. **Your choice is not kept**: make it again each time you generate, or that step goes back to
+the Python of this table. The ranges are in the [support matrix](../reference/support-matrix.md). 12.0 has none: the chain
+restores its database and does not run it, unless you [build the client's source](intake.md#build-the-clients-source-and-open-a-copy).
+
+## Official Odoo or OCB
+
+Generating asks which one the steps from 14.0 run on. The default is the one the intake found: **migrate a client on OCB with
+OCB**. Each step installs the modules that Odoo installs by itself, and OCB turns that off for some (17 of them in 18.0: `iap`, `sms`,
+`partner_autocomplete`…). On official Odoo, that client would end up with modules they never had.
+
+Otherwise both have the same modules and the same tables, so changing from one to the other later is a change of code, not a
+migration. OpenUpgrade tests on official Odoo only; OCA tests its modules on both.
 
 ## Two OpenUpgrade layouts
 
@@ -84,8 +62,7 @@ Up to 13, the OpenUpgrade checkout **is** a full Odoo fork and each add-on carri
 `migrations/<version>/` scripts; the step runs the fork's `odoo-bin` with a config whose `addons_path` names
 the fork's `addons` directory, and there is no `--upgrade-path` or `openupgrade_framework`. From 14 the checkout
 is an add-on collection beside a separate Odoo clone, with scripts under `openupgrade_scripts/scripts`
-reached via `--upgrade-path`. The generated per-step `odoo.conf` states the path explicitly in both cases,
-because a defaulted or inherited path is exactly how the container version went wrong.
+reached via `--upgrade-path`. The generated per-step `odoo.conf` states the path explicitly in both cases.
 
 ## What the coverage check blocks on
 
@@ -98,7 +75,8 @@ step of the chain can resolve it. A long chain is full of core modules Odoo rena
    covered. This is why `web_editor` does not block a 12 → 19 chain — 19.0 declares it renamed to
    `html_editor`.
 2. **Splits the rest by author.** A module authored by Odoo that no step provides and no rename accounts for
-   is Odoo's own dropped code: it is reported as a **warning**, and the upgrade uninstalls it. Anything else
+   is Odoo's own dropped code: it is reported as a **warning**. It can stay installed without code, and the
+   end of the chain [names it](modules.md). So can a module that OCA took over: the warning gives its new name. Anything else
    — your modules, OCA, a vendor's — is **blocking**, and the report names the module, the step and the exact
    `addons/odoo<major>/custom` directory to fill.
 
@@ -177,9 +155,8 @@ promoted is taken as given, with **no migrator run for it**:
 [3/6] Take client_sales stage 14.0 from the promoted copy … [OK]
 ```
 
-The report says, per step, whether it was *derived* or *taken* — a step that was not derived is a step whose
-warnings you will not see this run, and that is worth knowing. A chain with nothing promoted behaves exactly
-as it did before.
+For such a step the staging report has no output of the migrator, so its warnings are not in this run. A chain with
+nothing promoted behaves exactly as it did before.
 
 ### Divergence
 
@@ -214,7 +191,7 @@ When a module resolves nowhere and OpenUpgrade declares no successor, the prefli
 whose manifest says `installable: False` counts as such: Odoo skips it and its data stays as it was. What
 follows is your decision: dropped, replaced or ported. Record it once in `decisions.json`; the preflight
 and the driver both honour it, and never over the sources
-([running](running.md#when-a-module-has-no-code-anywhere-decisionsjson)).
+([modules without code](modules.md#a-module-with-no-code-anywhere-decisionsjson)).
 
 ### OCA repositories
 

@@ -31,13 +31,14 @@ then applies a catalogue of rules:
 | Area | What changes |
 |---|---|
 | Crons | Every cron is switched off except `base.autovacuum_job` and `queue_job`'s done-job autovacuum, matched by external identifier |
-| Mail | Captured as above. On 12.0–15.0 a queued mail forgets the server its message names, since those versions send through a server named by id even when it is archived |
+| Mail | Captured as above. On 12.0–15.0 a queued mail forgets the server its message names, since those versions send through a server named by id even when it is archived. Mail templates forget their server |
 | Queued jobs | Pending jobs are held, so no runner executes them |
-| Tax and EDI | Go to test mode: the Spanish SII (Odoo's, and OCA's `l10n_es_aeat_sii` / `l10n_es_aeat_sii_oca`), TicketBAI (Odoo's and OCA's), VERI\*FACTU (Odoo's and OCA's), the Malaysian and Greek EDI. The EDI proxy leaves production, including 14.0–16.0, where a missing `account_edi_proxy_client.demo` parameter means production: it is added |
+| Tax and EDI | Go to test mode: the Spanish SII (Odoo's, and OCA's `l10n_es_aeat_sii` / `l10n_es_aeat_sii_oca`), TicketBAI (Odoo's and OCA's), VERI\*FACTU (Odoo's and OCA's), the Malaysian and Greek EDI. The EDI proxy leaves production, including 14.0–16.0, where a missing `account_edi_proxy_client.demo` parameter means production: it is added. Peppol goes to demo mode (17.0+) |
 | Payment | Providers or acquirers leave production, and their keys are replaced |
 | Point of sale | Card terminals (Adyen, Viva, Worldline, Mercado Pago…) go to test mode or lose their key; Six terminals and cash machines lose their address |
 | Print on demand | Gelato's key is replaced |
-| Delivery | Carriers leave production |
+| Delivery | Carriers leave production, and those of an external provider are archived |
+| Website | Its domain is emptied and its CDN is turned off |
 | Accounts and calendars | OAuth providers are disabled; Google and Microsoft calendar synchronisation stops |
 | Webhooks | Webhook server actions are disabled |
 | IAP | Accounts are disabled; a token longer than 33 characters is replaced whole |
@@ -87,7 +88,7 @@ not counted as armed: the tool's own configurations point it at the capture.
 
 **Give a neutralised database its production settings back** (phrase `RESTORE PRODUCTION`) is the
 cutover step, and nothing else ever runs it: no driver step, no start script, no end of a chain. It:
-- puts back exactly the first run's recorded values;
+- puts back exactly the first run's recorded values (a website's domain gets the `https://` that 15.0 and later need);
 - undoes the mail capture;
 - drops its record.
 
@@ -105,9 +106,10 @@ the [outbound firewall](../host/egress-control.md) installed, every `odoo-bin` s
 connection, and each attempt is logged.
 
 **The driver neutralises the working database**
-([neutralisation](#neutralising-a-copy-of-production)) at three points:
-- after restoring the source dump;
+([neutralisation](#neutralising-a-copy-of-production)):
+- after restoring the source dump, and before retiring modules;
 - after every successful step, before that step's checkpoint;
+- after the client-modules stage;
 - after restoring a checkpoint to resume.
 
 It then checks that nothing can act, and stops the run if something still can. Every checkpoint, and the

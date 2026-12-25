@@ -51,7 +51,7 @@ capture again: the messages it holds are kept.
 | Mailpit | 1.35.1 | the project's GitHub release | SHA-256 digest GitHub records for the asset (Mailpit publishes no checksum file) |
 
 The pins live in `odoo_dwg/egress.py`. Check them with `python tools/verify_egress_pins.py` (see
-[Keeping the versions current](#keeping-the-versions-current)).
+[keeping the tool current](../project/maintenance.md#the-firewall-and-mail-capture-versions)).
 
 ## How OpenSnitch is configured
 
@@ -305,35 +305,3 @@ legitimate thing to have, and only you know which it is.
   production, neutralise the database and capture its mail as well.
 - **Already provisioned?** `provision check` reports `QueueBypass` until you apply the firewall again. If another
   distribution has lost its network now, `wsl --shutdown` in PowerShell restores it; it closes every distribution.
-
-## Keeping the versions current
-
-```bash
-python tools/verify_egress_pins.py
-```
-
-It needs the network and never changes anything. It checks:
-
-- **OpenSnitch:** the pinned SHA-512 values still match the pinned release's signed `readme.txt.asc`. If `gpg` is
-  installed, it also verifies that file's signature. It reports whether a newer release exists.
-- **Mailpit:** the pinned SHA-256 still matches the digest GitHub records for the pinned asset. It reports
-  whether a newer release exists.
-
-To move to a new release:
-
-1. **Read its release notes.**
-2. **For OpenSnitch:**
-   1. Download the release's `readme.txt.asc` and the maintainer's key (`gustavo_iniguez_goia.asc`).
-   2. Run `gpg --import`, then `gpg --verify readme.txt.asc`.
-   3. Check the key's fingerprint against the one pinned in `odoo_dwg/egress.py`.
-   4. Copy the `Checksums-Sha512` lines for the `amd64` daemon `.deb` and the UI `.deb`.
-3. **For Mailpit:** read the asset's digest with
-   `gh api repos/axllent/mailpit/releases/latest --jq '.assets[] | select(.name=="mailpit-linux-amd64.tar.gz") | .digest'`.
-4. **Update the pins** in `odoo_dwg/egress.py`, then re-run `tools/verify_egress_pins.py`.
-5. **Re-check the configuration.** Compare the new package's `default-config.json` with the hardened keys above.
-   A renamed key would silently undo a setting.
-6. **Re-run the acceptance on the reference host:**
-   - the development tools work;
-   - an unknown host is denied with the window closed;
-   - Odoo is blocked after running for more than a minute;
-   - Odoo's mail lands in Mailpit.
