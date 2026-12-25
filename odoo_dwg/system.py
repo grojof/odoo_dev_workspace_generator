@@ -136,7 +136,7 @@ def preview_commands(commands: list[Command]) -> None:
 
 
 # Lines worth showing even when a step succeeds.
-_NOTEWORTHY = re.compile(r"\b(warn|warning|deprecat|error|fail|failed)\b", re.IGNORECASE)
+_NOTEWORTHY = re.compile(r"\b(?:warn(?:ings?)?|deprecat\w*|errors?|fail(?:s|ed|ures?)?|\w+(?:warning|error))\b", re.IGNORECASE)
 _MAX_NOTEWORTHY = 10
 _verbose = False
 

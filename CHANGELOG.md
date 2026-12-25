@@ -133,6 +133,10 @@ All notable changes to this project are documented here. The format is based on
   hook, a repair, a checkpoint or Ctrl-C left its step as "running" for ever; it is now recorded, with the reason.
 - The driver no longer stops when the source dump grants rights to a role this host does not have.
 
+- **Deleting a database from the menu shows its commands before it asks**, like every other action.
+- **A read-only command that is interrupted or fails exits 2**, "could not tell". It exited 0, clean, or 1, found something.
+- **Deprecation notices and counts of errors of a step that ends well are shown**, as the documentation said.
+
 ### Security
 - **A neutralised copy no longer registers in the real Peppol network.** Without its mode parameter, which is the
   normal case, Odoo 17.0 and later work in production. Neutralising only changed the parameter when it was there. It

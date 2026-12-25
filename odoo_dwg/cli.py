@@ -338,10 +338,11 @@ def main(argv: list[str] | None = None) -> int:
             migration_menu()
     except (KeyboardInterrupt, EOFError):
         print(t("\nExiting."))
-        return 0
+        # A command that answers with its exit code did not answer: 0 would say "clean", and 1 "found something".
+        return 2 if _is_read_only(args) else 0
     except (RuntimeError, ValueError, TypeError, OSError) as error:
         print(tf("\n[ERROR] The operation did not complete: {}", error))
-        return 1
+        return 2 if _is_read_only(args) else 1
     return 0
 
 
